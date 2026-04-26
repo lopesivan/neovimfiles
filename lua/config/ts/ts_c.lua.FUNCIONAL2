@@ -1,0 +1,135 @@
+---[[
+--- Retorna informações completas sobre a função C na qual o cursor está.
+---
+--- Esta função:
+---   • verifica o filetype (deve ser "c")
+---   • encontra o nó Tree-sitter sob o cursor
+---   • sobe a árvore até localizar um `function_definition`
+---   • extrai:
+---        - tipo de retorno
+---        - nome da função
+---        - lista de parâmetros (cada parâmetro capturado como texto)
+---
+--- Estrutura retornada:
+---   {
+---     name         = "nome_da_funcao",
+---     return_type  = "tipo de retorno",
+---     params       = { "int x", "char *s", ... },
+---     node         = <nó function_definition>
+---   }
+---
+--- Em caso de erro (ex.: cursor fora de função, arquivo não C),
+--- mostra mensagens no Vim e retorna nil.
+---
+--- Uso típico:
+---   local sig = get_current_function_signature()
+---   print(sig.name, sig.return_type, vim.inspect(sig.params))
+---
+--- @param bufnr (opcional) número do buffer; se omitido, usa o buffer atual
+--- @return tabela com {name, return_type, params, node} ou nil
+---]]
+local function get_current_function_signature(bufnr)
+	local ts = vim.treesitter
+
+	local function node_text(node, bufnr0)
+		return vim.treesitter.get_node_text(node, bufnr0)
+	end
+
+	local function node_at_cursor(bufnr0)
+		local win = vim.api.nvim_get_current_win()
+		local row, col = unpack(vim.api.nvim_win_get_cursor(win))
+		row = row - 1
+		local parser = ts.get_parser(bufnr0, "c")
+		local tree = parser:parse()[1]
+		local root = tree:root()
+		return root:named_descendant_for_range(row, col, row, col)
+	end
+
+	local function ascend_function(node)
+		while node and node:type() ~= "function_definition" do
+			node = node:parent()
+		end
+		return node
+	end
+
+	--------------------------------------------------
+	-- Implementação real da função (como antes)
+	--------------------------------------------------
+
+	bufnr = bufnr or vim.api.nvim_get_current_buf()
+
+	if vim.bo[bufnr].filetype ~= "c" then
+		print("Não é C")
+		return
+	end
+
+	local node = node_at_cursor(bufnr)
+	local fdef = node and ascend_function(node)
+	if not fdef then
+		print("Cursor não está em função")
+		return
+	end
+
+	-- 1) Tipo de retorno
+	local type_node = fdef:field("type")[1]
+	local return_type = type_node and node_text(type_node, bufnr) or "<desconhecido>"
+
+	-- 2) declarator → function_declarator
+	local decl = fdef:field("declarator")[1]
+	if not decl then
+		print("Sem declarator")
+		return
+	end
+
+	local func_decl = decl
+	while func_decl and func_decl:type() ~= "function_declarator" do
+		local inner = func_decl:field("declarator")[1]
+		func_decl = inner
+	end
+
+	if not func_decl then
+		print("Sem function_declarator")
+		return
+	end
+
+	-- 3) Nome da função
+	local name_node = func_decl:field("declarator")[1]
+	local func_name = name_node and node_text(name_node, bufnr) or "<anon>"
+
+	-- 4) Parâmetros
+	local params = func_decl:field("parameters")[1]
+	local args = {}
+
+	if params then
+		for child in params:iter_children() do
+			if child:type() == "parameter_declaration" then
+				table.insert(args, node_text(child, bufnr))
+			end
+		end
+	end
+
+	-- Exibe resultado
+	print("== FUNÇÃO ATUAL ==")
+	print("Nome:         " .. func_name)
+	print("Retorno:      " .. return_type)
+
+	print("Parâmetros:")
+	if #args == 0 then
+		print("  (nenhum) ou void")
+	else
+		for i, a in ipairs(args) do
+			print(string.format("  %d: %s", i, a))
+		end
+	end
+
+	return {
+		name = func_name,
+		return_type = return_type,
+		params = args,
+		node = fdef,
+	}
+end
+
+return {
+	get_current_function_signature = get_current_function_signature,
+}

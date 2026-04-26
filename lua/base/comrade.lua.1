@@ -1,0 +1,11 @@
+-- comrade.lua
+return {
+	{ "beeender/Comrade" },
+	{
+		"Shougo/deoplete.nvim",
+		event = "BufEnter",
+		build = function()
+			vim.cmd.UpdateRemotePlugins()
+		end,
+	},
+}

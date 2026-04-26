@@ -1,0 +1,250 @@
+return {
+    {
+        "nvim-tree/nvim-web-devicons",
+        dependencies = {
+            "DaikyXendo/nvim-material-icon",
+            -- "yamatsum/nvim-nonicons",
+            -- "onsails/lspkind.nvim",
+        },
+        config = function()
+            -- require("nvim-nonicons").setup {}
+            require("nvim-web-devicons").setup {
+                -- globally enable different highlight colors per icon (default to true)
+                -- if set to false all icons will have the default icon's color
+                color_icons = true,
+                -- globally enable default icons (default to false)
+                -- will get overriden by `get_icons` option
+                default = true,
+            }
+        end,
+    },
+
+    -- filename: nome do arquivo no topo
+    {
+        "b0o/incline.nvim",
+        dependencies = { "craftzdog/solarized-osaka.nvim" },
+        event = "BufReadPre",
+        priority = 1200,
+        config = function()
+            local colors = require("solarized-osaka.colors").setup()
+            require("incline").setup {
+                highlight = {
+                    groups = {
+                        InclineNormal = {
+                            guibg = colors.magenta500,
+                            guifg = colors.base04,
+                        },
+                        InclineNormalNC = {
+                            guifg = colors.violet500,
+                            guibg = colors.base03,
+                        },
+                    },
+                },
+                window = { margin = { vertical = 0, horizontal = 1 } },
+                hide = {
+                    cursorline = true,
+                },
+                render = function(props)
+                    local filename =
+                        vim.fn.fnamemodify(vim.api.nvim_buf_get_name(props.buf), ":t")
+                    if vim.bo[props.buf].modified then
+                        filename = "[+] " .. filename
+                    end
+
+                    local icon, color =
+                        require("nvim-web-devicons").get_icon_color(filename)
+                    return { { icon, guifg = color }, { " " }, { filename } }
+                end,
+            }
+        end,
+    },
+
+    -- animations
+    {
+        "echasnovski/mini.animate",
+        event = "VeryLazy",
+        opts = function(_, opts)
+            opts.scroll = {
+                enable = false,
+            }
+        end,
+    },
+
+    {
+        "folke/tokyonight.nvim",
+        dependencies = {
+            "lopesivan/colorbuddy.nvim",
+            "tjdevries/gruvbuddy.nvim",
+        },
+        lazy = false,
+        priority = 1000,
+        opts = {
+            style = "night",
+            transparent = false,
+            styles = {
+                sidebars = "transparent",
+                floats = "transparent",
+            },
+        },
+        config = function(_, opts)
+            local tokyonight = require "tokyonight"
+            tokyonight.setup(opts)
+            tokyonight.load()
+
+            -- NOTE: configurei a cor koehler, e posso remover se quiser
+            -- que volte ao normal.
+            -- vim.cmd("colorscheme koehler")
+            -- vim.cmd("colorscheme tokyonight-storm")
+            vim.cmd("colorscheme tokyonight-moon")
+
+            vim.opt.termguicolors = true
+            local Color = require("colorbuddy.init").Color
+            local colors = require("colorbuddy.init").colors
+            local Group = require("colorbuddy.init").Group
+            local groups = require("colorbuddy.init").groups
+            local styles = require("colorbuddy.init").styles
+
+            Color.new("red", "#cc6666")
+            Color.new("green", "#99cc99")
+            Color.new("yellow", "#f0c674")
+            Color.new("background", "#1d1f21")
+            Color.new("yellow_match_paren", "#d7ff00")
+            Color.new("folded_bg", "#3b4261")
+
+            Group.new("Function", colors.yellow, colors.background, styles.bold)
+            Group.new(
+                "mFunction",
+                groups.Function,
+                groups.Function,
+                groups.Function
+            )
+            -- original:
+            -- Folded        xxx guifg=#7aa2f7 guibg=#3b4261
+            Group.new("Folded", colors.yellow, colors.folded_bg, nil)
+            Group.new("FoldColumn", colors.yellow, colors.folded_bg, nil)
+            -- Group.new(
+            --   "Comment",
+            --   colors.yellow,
+            --   colors.folded_bg,
+            --   styles.bold + styles.italic
+            -- )
+
+            -- Group.new("Comment", colors.yellow, colors.background, nil)
+            -- Group.new("Comment", colors.yellow_match_paren, colors.background, nil)
+            -- Group.new("Visual", colors.background, colors.yellow_match_paren, styles.bold)
+
+            -- If you want multiple styles, just add them!
+            Group.new(
+                "italicBoldFunction",
+                groups.Function,
+                colors.background,
+                styles.bold + styles.italic
+            )
+
+            -- If you want the same style as a different group, but without a style
+            -- just subtract it!
+            Group.new(
+                "boldFunction",
+                colors.yellow,
+                colors.yellow,
+                groups.italicBoldFunction - styles.italic
+            )
+
+            Group.new("ColorColumn", nil, colors.DarkRed, nil)
+            Group.new(
+                "Visual",
+                colors.background,
+                colors.yellow_match_paren,
+                styles.bold
+            )
+            Group.new("LineNr", nil, colors.background, nil)
+        end,
+    },
+
+    { "catppuccin/nvim", lazy = false, name = "catppuccin" },
+
+    {
+        "stevearc/dressing.nvim",
+        event = "VeryLazy",
+        opts = {},
+    },
+
+    {
+        "folke/noice.nvim",
+        enabled = true,
+        dependencies = {
+            "MunifTanjim/nui.nvim",
+            "rcarriga/nvim-notify",
+        },
+        event = "VeryLazy",
+        -- enabled = true,
+        lazy = false,
+
+        -- config = function()
+        --     vim.keymap.set("i", "<M-c>", function()
+        --         local nldocs = require("noice.lsp.docs")
+        --         local message = nldocs.get("signature")
+        --         nldocs.hide(message)
+        --     end)
+        -- end,
+
+        opts = {
+            lsp = {
+                override = {
+                    ["vim.lsp.util.convert_input_to_markdown_lines"] = true,
+                    ["vim.lsp.util.stylize_markdown"] = true,
+                    ["cmp.entry.get_documentation"] = true,
+                },
+                signature = {
+                    enabled = false,
+                },
+            },
+            routes = {
+                {
+                    filter = {
+                        event = "msg_show",
+                        find = "%d+L, %d+B",
+                    },
+                    view = "mini",
+                },
+            },
+            presets = {
+                bottom_search = true,         -- use a classic bottom cmdline for search
+                command_palette = true,       -- position the cmdline and popupmenu together
+                long_message_to_split = true, -- long messages will be sent to a split
+                inc_rename = true,            -- enables an input dialog for inc-rename.nvim
+                lsp_doc_border = true,        -- add a border to hover docs and signature help
+            },
+            views = {
+                cmdline_popup = {
+                    position = {
+                        row = "50%",
+                        col = "50%",
+                    },
+                    size = {
+                        width = 60,
+                        height = "auto",
+                    },
+                },
+            },
+
+        },
+        keys = {
+            {
+                "<c-q>",
+                "<cmd>Noice dismiss<CR>",
+                desc = "Fechar mensagens do Noice",
+            },
+        },
+        --[[
+        config = function(_, opts)
+            require("noice").setup(opts)
+
+            -- Integra o signature_help com o noice
+            vim.lsp.handlers["textDocument/signatureHelp"] = require("noice.lsp").signature
+        end,
+]]
+    },
+}
+
+--stylua: ignore

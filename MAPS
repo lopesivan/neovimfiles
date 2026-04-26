@@ -1,0 +1,102 @@
+altGr + /                - Modo search no Visual Mult
+Ctrl  + \                - toggleTerm
+b [ENTER]                - terminal
+SPACE ot                 - Open terminal
+SPACE op                 - Open programa
+Ctrl  + /                - fechar o Neovim
+Ctrl  + TAB              - change buffer
+SPACE SPACE w            - surround
+SPACE SPACE g            - grep
+SPACE gg                 - git
+SPACE ff                 - file
+SPACE zz                 - fuzzy find
+Alt /                    - fuzzy find
+SPACE sr                 - Substitui palavra abaixo
+SPACE /                  - Hope
+<C-q>                    - fecha janela de Mensagens
+z=                       - spell
+:Gedit HEAD~3:%
+:Glog %
+:Gedit kiko:file.txt
+Comandos como :Gedit HEAD~3:% e :Glog % permitem explorar versões antigas e
+commits que tocaram o arquivo atual diretamente via quickfix e buffer histórico
+.
+
+apaguei o arquivo: rm file.txt
+recuperei: git co -- file.txt
+
+No *Neovim* (e *Vim*), há vários mapeamentos padrão para
+abrir, fechar e manipular *folds*. Aqui está uma lista dos
+comandos mais comuns para manipulação de *folds*:
+
+### Comandos Básicos para Folds
+
+1. **Abrir um *fold* atual**:
+   - `zo`: Abre o *fold* na linha atual.
+
+2. **Fechar um *fold* atual**:
+   - `zc`: Fecha o *fold* na linha atual.
+
+3. **Abrir todos os *folds* no buffer**:
+   - `zR`: Abre todos os *folds* do arquivo.
+
+4. **Fechar todos os *folds* no buffer**:
+   - `zM`: Fecha todos os *folds* do arquivo.
+
+### Comandos para Abrir Fechar Vários Níveis
+
+5. **Abrir *folds* em um nível específico abaixo do atual**:
+   - `zr`: Reduz o nível de fechamento de *folds*, abrindo
+   mais níveis de *fold*.
+
+6. **Fechar *folds* em um nível específico acima do atual**:
+   - `zm`: Aumenta o nível de fechamento de *folds*, fechando
+   mais níveis de *fold*.
+
+### Outros Comandos Úteis
+
+7. **Abrir *fold* completamente em uma linha específica**:
+   - `zO`: Abre o *fold* na linha atual e todos os *folds*
+   abaixo dele.
+
+8. **Fechar *fold* completamente em uma linha específica**:
+   - `zC`: Fecha o *fold* na linha atual e todos os *folds*
+   abaixo dele.
+
+9. **Criar um novo *fold* manualmente**:
+   - `zf`: Use este comando seguido de um movimento para
+   criar um *fold*. Por exemplo, `zf%` criará um *fold*
+   a partir do par de chaves `{}` mais próximo.
+
+10. **Excluir o *fold* manualmente**:
+    - `zd`: Remove o *fold* na linha atual.
+
+Esses comandos permitem manipular facilmente os *folds*
+de código em *Neovim* para abrir, fechar e personalizar o
+nível de detalhe exibido no editor.
+
+
+------------------------------------------------------------------------------
+local bufnr = vim.api.nvim_get_current_buf()
+
+vim.keymap.set("n", "<leader>cp", function()
+local branch = vim.fn.input "[branch] > "
+if branch == "" then
+	print "Não informou o nome da branch. Nenhuma ação foi executada."
+	return
+end
+-- Executa o cherry-pick com system
+local result = vim.fn.system { "git", "cherry-pick", branch }
+
+-- Verifica se houve erro no cherry-pick
+if vim.v.shell_error ~= 0 then
+	print("Erro ao executar cherry-pick: " .. result)
+else
+	print "Cherry-pick aplicado com sucesso."
+end
+end, {
+buffer = bufnr,
+remap = false,
+desc = "🍒:cherry-pick",
+})
+------------------------------------------------------------------------------

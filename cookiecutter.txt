@@ -1,0 +1,14 @@
+
+cookiecutter gh:lopesivan/cookiecutter-android-no_activity-kotlin
+cookiecutter gh:lopesivan/cookiecutter-android-no_activity-java
+cookiecutter gh:lopesivan/cookiecutter-nativecpp-kotlin
+cookiecutter gh:lopesivan/cookiecutter-basic_compose_activity-kotlin
+
+cookiecutter gh:lopesivan/cookiecutter-botton_navigation_views_activity-java
+cookiecutter gh:lopesivan/cookiecutter-botton_navigation_views_activity-kotlin
+cookiecutter gh:lopesivan/cookiecutter-basic_views_activity-kotlin
+cookiecutter gh:lopesivan/cookiecutter-empty_activity-kotlin
+cookiecutter gh:lopesivan/cookiecutter-empty_views_activity-kotlin
+cookiecutter gh:lopesivan/cookiecutter-empty_views_activity-java
+cookiecutter gh:lopesivan/cookiecutter-navigation_drawer_views_activity-java
+cookiecutter gh:lopesivan/cookiecutter-navigation_drawer_views_activity-kotlin

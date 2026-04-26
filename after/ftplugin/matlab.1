@@ -1,0 +1,6 @@
+-- ftplugin/matlab.lua
+vim.lsp.start({
+  name = 'matlabls',
+  cmd = { "matlab-lsp", "--stdio" },
+  root_dir = vim.fn.getcwd(), -- Use PWD as project root dir.
+})

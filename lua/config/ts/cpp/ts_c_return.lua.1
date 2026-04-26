@@ -1,0 +1,91 @@
+-- lua/config/ts_c_return.lua
+local M = {}
+
+-- pega texto de nó com segurança
+local function node_text(node, bufnr)
+	if not node then
+		return ""
+	end
+	local ok, txt = pcall(vim.treesitter.get_node_text, node, bufnr or 0)
+	return ok and txt or ""
+end
+
+-- remove espaços duplicados
+local function collapse_ws(s)
+	return (s:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+-- pega o nó onde está o cursor
+local function node_at_cursor(bufnr)
+	local ok, node = pcall(vim.treesitter.get_node, { bufnr = bufnr or 0 })
+	if ok and node then
+		return node
+	end
+	return nil
+end
+
+-- sobe a árvore até encontrar function_definition
+local function ascend_function(node)
+	while node do
+		if node:type() == "function_definition" then
+			return node
+		end
+		node = node:parent()
+	end
+	return nil
+end
+
+-- conta quantos levels de pointer_declarator existem
+local function count_pointer_chain(decl_node)
+	local n = 0
+	local cur = decl_node
+	while cur do
+		if cur:type() == "pointer_declarator" then
+			n = n + 1
+		end
+		local fld = cur:field("declarator")
+		cur = (fld and fld[1]) or nil
+	end
+	return n
+end
+
+-- função principal: retorna somente o tipo de retorno
+function M.get_return_type()
+	local bufnr = vim.api.nvim_get_current_buf()
+	if vim.bo[bufnr].filetype ~= "c" then
+		print("Não é arquivo C")
+		return
+	end
+
+	local node = node_at_cursor(bufnr)
+	if not node then
+		print("Cursor não está sobre nenhum nó")
+		return
+	end
+
+	local fdef = ascend_function(node)
+	if not fdef then
+		print("Cursor não está dentro de uma função")
+		return
+	end
+
+	-- Em function_definition:
+	-- • declaration_specifiers = tipo base
+	-- • declarator = nome + ponteiros
+	local spec = fdef:field("declaration_specifiers")[1] or fdef:field("type")[1]
+	local decl = fdef:field("declarator")[1]
+
+	if not spec or not decl then
+		print("Não foi possível identificar retorno corretamente")
+		return
+	end
+
+	local base = collapse_ws(node_text(spec, bufnr))
+	local stars = count_pointer_chain(decl)
+
+	print(base)
+	local ret = base .. (stars > 0 and string.rep("*", stars) or "")
+	print(ret)
+end
+
+return M

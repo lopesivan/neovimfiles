@@ -1,0 +1,786 @@
+-- Define a largura do shift (usada para indentação e desindentação)
+-- para 4 espaços.
+vim.bo.shiftwidth = 4
+
+-- Define o número de espaços que um caractere de tabulação
+-- representa. Neste caso, um tab será igual a 4 espaços.
+vim.bo.tabstop = 4
+
+-- Define o número de espaços usados para cada tabulação "suave"
+-- (soft tab). Isso afeta a operação de backspace, fazendo com que ela
+-- remova até 4 espaços como se fossem um único tab.
+vim.bo.softtabstop = 4
+
+-- Define a largura máxima do texto para 78 caracteres. Isso é útil
+-- para garantir que linhas de código ou texto não ultrapassem um certo
+-- comprimento, facilitando a leitura.
+vim.bo.textwidth = 78
+
+-- Configura o Neovim para inserir espaços em vez de caracteres de
+-- tabulação reais quando a tecla Tab é pressionada. Isso ajuda a manter
+-- a consistência da indentação em ambientes diferentes.
+vim.bo.expandtab = true
+
+-- Habilita o autoindent, fazendo com que as novas linhas iniciem com o
+-- mesmo nível de indentação das linhas anteriores. Isso é útil para
+-- manter a estrutura hierárquica do código ao editar.
+vim.bo.autoindent = true
+
+-- Habilita a inferência de maiúsculas e minúsculas durante a edição
+-- de texto. Isso permite que o editor ajuste automaticamente a caixa
+-- (maiúscula/minúscula) das palavras baseando-se nas palavras anteriores.
+vim.bo.infercase = true
+-- Configura o programa externo usado pelo Neovim para formatar buffers
+-- quando o comando `=` é utilizado em um visual mode range.
+-- O comando abaixo configura `astyle` (Artistic Style), um formatador
+-- de código para C, C++, C# e Java, com várias opções:
+--
+-- --pad-first-paren-out: Insere espaço entre a palavra-chave 'if', 'for',
+--                        'while', e a seguinte abertura de parêntese '('.
+--
+-- --style=linux -A1:     Usa o estilo Linux Kernel, mas com chaves de
+--                        abertura na linha seguinte.
+--
+-- --indent=spaces=4:     Usa espaços para indentação com uma largura
+--                        de 4 espaços.
+--
+-- --convert-tabs:        Converte tabs em espaços para manter a
+--                        consistência da indentação.
+vim.bo.equalprg =
+  "astyle --pad-first-paren-out --style=linux -A1 --indent=spaces=4 --convert-tabs"
+
+vim.opt_local.path = { ".", "/usr/include/", "/usr/local/bin/" }
+vim.opt_local.wrap = false
+vim.opt_local.smartcase = true
+
+-- {{{ surround --------------------------------------------------------------
+-- uso: S key
+--
+-- vim.b['surround_'..vim.fn.char2nr('1')]='<CMD>\r<CR>'
+-- vim.b['surround_'..vim.fn.char2nr('2')]='<CMD>lua \r<CR>'
+-- vim.b['surround_'..vim.fn.char2nr('3')]='print(vim.inspect(\r))'
+-- vim.b['surround_'..vim.fn.char2nr('q')]='"\r"'
+-- vim.b['surround_'..vim.fn.char2nr('d')]='printf("DEBUG: %s = %\1formatação:\1","\r",kkk);'
+-- vim.b["surround_" .. vim.fn.char2nr("c")] = "\\\1command: \1{\r}"
+-- vim.b["surround_" .. vim.fn.char2nr("e")] =
+--   "\\begin{\1environment: \1}\n\t\r\n\\end{\1\1}"
+
+vim.b["surround_" .. vim.fn.char2nr "p"] = 'printf("\r\\n");'
+-- vim.b["surround_" .. vim.fn.char2nr "q"] = '"\r"'
+-- ----------------------------------------------------------------------- }}}
+
+-- {{{ AsyncRun --------------------------------------------------------------
+vim.g.VimuxPromptString = "cansi"
+vim.g.VimuxRunnerType = "window"
+vim.g.VimuxRunnerName = "+GDB"
+vim.g.VimuxCloseOnExit = 1
+-- ----------------------------------------------------------------------- }}}
+
+-- {{{ projectionis/Yabs -----------------------------------------------------
+vim.g.projectionist_heuristics = {
+  ["*.c"] = {
+    ["*.c"] = {
+
+      -- task: start/make/run/clean    local ...
+      ["start"] = "cling",
+      ["make"] = "make {}",
+      ["yabs_run"] = "execute",
+      ["run"] = "lua require('config.neovim_dev').app('./{}')",
+
+      -- task: make                    exite Makefile
+      ["yabs_make"] = "make",
+      ["yabs_clean"] = "clean",
+      ["yabs_autogen"] = "autogen",
+      ["yabs_install"] = "install",
+      ["yabs_uninstall"] = "uninstall",
+
+      ["yabs_build"] = "build",
+      -- echo projectionist#query('CC')[0][1]
+      ["CC"] = "cc -g -std=gnu99 -Wall -Wno-parentheses -c -o {}.o {file|basename}",
+      -- echo projectionist#query('LD')[0][1]
+      ["LD"] = "cc -lm {}.o -o {}",
+
+      ["bin"] = "{}",
+      ["clean"] = "!rm {project}/{}",
+      ["type"] = "c",
+    },
+  },
+}
+
+--
+local nmap = require("config.dispatch").nmap
+-- make ->   make      SPACE SPACE m
+--           clean     SPACE SPACE c
+--           autogen   SPACE SPACE a
+--           install   SPACE SPACE i
+--           uninstall SPACE SPACE u
+--
+nmap { "<space><space>m", "yabs_make", "make", "make" }
+nmap { "<space><space>c", "yabs_clean", "clean", "clean" }
+nmap { "<space><space>a", "yabs_autogen", "autogen", "autogen" }
+nmap { "<space><space>i", "yabs_install", "install", "install" }
+nmap { "<space><space>u", "yabs_uninstall", "uninstall", "uninstall" }
+
+-- cling          s ENTER
+-- execute        r ENTER
+-- make           m ENTER  *****
+-- build          SPACE SPACE  b
+-- clean          CTRL l
+--
+nmap { "s<CR>", "start", "cling" }
+nmap { "r<CR>", "run", "Run" }
+nmap { "<space><space>r", "yabs_run", "run", "run" }
+nmap { "<space><space>b", "yabs_build", "build", "g++ build" }
+nmap { "<c-l>", "clean", "Remove" }
+
+-- ----------------------------------------------------------------------- }}}
+
+vim.g.easy_align_delimiters = {
+  -- aperto f
+  ["f"] = {
+    ["pattern"] = " \\ze\\S\\+\\s*[;=]",
+    ["left_margin"] = 0,
+    ["right_margin"] = 0,
+  },
+
+  -- aperto ]
+  ["]"] = {
+    ["pattern"] = "]",
+    ["left_margin"] = 0,
+    ["right_margin"] = 0,
+    ["stick_to_left"] = 0,
+  },
+
+  -- aperto )
+  [")"] = {
+    ["pattern"] = ")",
+    ["left_margin"] = 0,
+    ["right_margin"] = 0,
+    ["stick_to_left"] = 0,
+  },
+
+  -- aperto (
+  ["("] = {
+    ["pattern"] = "(",
+    ["left_margin"] = 0,
+    ["right_margin"] = 0,
+    ["stick_to_left"] = 0,
+  },
+
+  -- aperto w
+  ["w"] = {
+    ["pattern"] = "\\w",
+    ["left_margin"] = 0,
+    ["right_margin"] = 0,
+    ["stick_to_left"] = 0,
+  },
+
+  -- aperto ,
+  [","] = {
+    ["pattern"] = "\\w\\+,",
+    ["delimiter_align"] = "l",
+    ["left_margin"] = 0,
+    ["right_margin"] = 0,
+    ["stick_to_left"] = 0,
+  },
+
+  -- aperto ;
+  [";"] = {
+    ["pattern"] = "\\w\\+;",
+    ["delimiter_align"] = "l",
+    ["left_margin"] = 1,
+    ["right_margin"] = 0,
+    ["stick_to_left"] = 0,
+  },
+}
+
+-- {{{ Overseer --------------------------------------------------------------
+-- uso: comando ttr
+require("overseer").setup {
+  strategy = {
+    "toggleterm",
+    -- load your default shell before starting the task
+    use_shell = true,
+    -- overwrite the default toggleterm "direction" parameter
+    direction = "horizontal",
+    close_on_exit = false,
+    -- open the toggleterm window when a task starts
+    open_on_start = true,
+    -- mirrors the toggleterm "hidden" parameter, and keeps the task from
+    -- being rendered in the toggleable window
+    hidden = false,
+  },
+  dap = true,
+  auto_scroll = true,
+  close_on_exit = false,
+  open_on_start = true,
+  templates = { "builtin", vim.bo.filetype },
+}
+-- ----------------------------------------------------------------------- }}}
+
+-- {{{ pretty-fold -----------------------------------------------------------
+
+--[[
+-- for C only
+require("pretty-fold").ft_setup("c", {
+  process_comment_signs = true,
+  fill_char = "⋅",
+  comment_signs = {
+    "/**", -- C++ Doxygen comments
+  },
+  stop_words = {
+    -- ╟─ "*" ──╭───────╮── "@brief" ──╭───────╮──╢
+    --          ╰─ WSP ─╯              ╰─ WSP ─╯
+    "%*%s*@brief%s*",
+  },
+})
+]]
+
+vim.treesitter.query.set(
+  "c",
+  "folds",
+  [[
+          [
+           (switch_statement)
+           (case_statement)
+           (comment)
+          ] @fold
+          (function_definition
+            type: (type_identifier)  @fold
+          )
+          (function_definition
+            body: (compound_statement)  @fold
+          )
+          ]]
+)
+-- ----------------------------------------------------------------------- }}}
+
+-- {{{ F12 -------------------------------------------------------------------
+vim.cmd [[
+nmenu Debuger.HelpDispatch  :exe " normal m?"
+nmenu Debuger.Start  :Start
+nmenu Debuger.Start!  :Start!
+nmenu Debuger.Dispatch  :Dispatch
+nmenu Debuger.Dispatch!  :Dispatch!
+nmenu Debuger.Spawn  :Spawn
+nmenu Debuger.FocusDispatch :FocusDispatch
+nmenu Debuger.clean   :exe " !rm ".projectionist#query('bin')[0][1]
+]]
+vim.api.nvim_set_keymap(
+  "n",
+  "<F12>",
+  "<Cmd>call Menu2Quick('Debuger', 'n')<CR>",
+  { noremap = true, silent = true }
+)
+-- ----------------------------------------------------------------------- }}}
+
+-- {{{ GenerateJavadoc -------------------------------------------------------
+-- ----------------------------------------------------------------------- }}}
+
+--[[ version 1
+-- Função para gerar e inserir comentários de estilo Javadoc para a
+-- função sob o cursor
+local function generate_javadoc_comment()
+  local bufnr = vim.api.nvim_get_current_buf()
+  local row, _ = unpack(vim.api.nvim_win_get_cursor(0))
+  row = row - 1 -- Ajuste porque as linhas no Neovim começam em 1
+
+  -- Obtém o parser Tree-sitter e a árvore de sintaxe para o buffer atual
+  local parser = vim.treesitter.get_parser(bufnr)
+  local tree = parser:parse()[1]
+
+  -- Função recursiva para encontrar o nó da função que contém o cursor
+  local function find_function_node(node)
+    if node:type() == "function_definition" then
+      local start_row, _, end_row, _ = node:range()
+      if row >= start_row and row <= end_row then
+        return node
+      end
+    end
+
+    for child in node:iter_children() do
+      local found = find_function_node(child)
+      if found then
+        return found
+      end
+    end
+  end
+
+  local function_node = find_function_node(tree:root())
+
+  if function_node then
+    -- Identifica o nome da função e prepara o texto do Javadoc
+    local function_name_node = function_node:child(1) -- Assume que o nome está no primeiro filho
+    local function_name =
+      vim.treesitter.get_node_text(function_name_node, bufnr)
+    local javadoc = "/**\n * A brief description of "
+      .. function_name
+      .. ". A more elaborate function description\n"
+
+    -- Processa a lista de parâmetros
+    for _, param_node in ipairs(function_node:field "parameters") do
+      for parameter in param_node:iter_children() do
+        if parameter:type() == "identifier" then
+          local param_name = vim.treesitter.get_node_text(parameter, bufnr)
+          javadoc = javadoc
+            .. " * @param "
+            .. param_name
+            .. " descrição do parâmetro\n"
+        end
+      end
+    end
+
+    javadoc = javadoc .. " * @see test_" .. function_name .. "()\n"
+    javadoc = javadoc .. " * @return descrição do retorno\n */"
+
+    -- Obtém a linha de início da função e insere o comentário Javadoc acima dela
+    local start_row, _, _, _ = function_node:range()
+    vim.api.nvim_buf_set_lines(
+      bufnr,
+      start_row,
+      start_row,
+      false,
+      vim.split(javadoc, "\n")
+    )
+  else
+    print "Nenhuma função encontrada sob o cursor."
+  end
+end
+//////////////////////////// version 1 \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\ ]]
+
+--[[ version 2
+-- Requer a configuração do Tree-sitter e do parser da linguagem de
+-- programação correspondente
+
+local function generate_javadoc_comment()
+  local ts_utils = require "nvim-treesitter.ts_utils"
+  local node_at_cursor = ts_utils.get_node_at_cursor()
+  local function_node = node_at_cursor
+
+  -- Busca recursivamente o nó da definição da função que contém o cursor
+  while function_node do
+    if
+      function_node:type() == "function_definition"
+      or function_node:type() == "method_definition"
+    then
+      break
+    end
+    function_node = function_node:parent()
+  end
+
+  if not function_node then
+    print "Nenhuma função encontrada sob o cursor."
+    return
+  end
+
+  -- Extrai o nome da função
+  local function_name_node = function_node:child(1) -- Assume que o nome está no primeiro filho
+  local function_name = ts_utils.get_node_text(function_name_node)[1]
+  local javadoc =
+    "/**\n * A brief description. A more elaborate function description\n"
+
+  -- Busca pelo nó da lista de parâmetros
+  local parameters = function_node:child(2)
+  if parameters then
+    for i = 0, parameters:named_child_count() - 1 do
+      local param = parameters:named_child(i)
+      local param_text = ts_utils.get_node_text(param)[1]
+      -- Extrai o nome do parâmetro, considerando a possibilidade de tipos compostos
+      local _, _, param_name = param_text:find "(%w+)%s*$"
+      javadoc = javadoc
+        .. string.format(
+          " * @param %s description of parameter.\n",
+          param_name
+        )
+    end
+  end
+
+  javadoc = javadoc .. string.format(" * @see test_%s()\n", function_name)
+  javadoc = javadoc .. " * @return description of return\n */"
+
+  -- Insere o comentário Javadoc acima da definição da função
+  local start_row, _, _ = function_node:start()
+  vim.api.nvim_buf_set_lines(
+    0,
+    start_row,
+    start_row,
+    false,
+    vim.split(javadoc, "\n")
+  )
+end
+
+-- Comando para gerar o Javadoc
+vim.api.nvim_create_user_command(
+  "GenerateJavadoc",
+  generate_javadoc_comment,
+  {}
+)
+//////////////////////////// version 2 \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\ ]]
+
+--[[ version 3
+-- Função para extrair o nome da função e seus argumentos e inserir
+-- um comentário no Neovim
+local function generate_javadoc_comment()
+  -- Obtém o número da linha atual e o buffer atual
+  local row = vim.api.nvim_win_get_cursor(0)[1] - 1
+  local bufnr = vim.api.nvim_get_current_buf()
+
+  -- Obtém o texto de toda a função em que o cursor está posicionado
+  local ts_utils = require "nvim-treesitter.ts_utils"
+  local node_at_cursor = ts_utils.get_node_at_cursor()
+  local function_node = node_at_cursor
+
+  while function_node do
+    if
+      function_node:type() == "function_definition"
+      or function_node:type() == "method_definition"
+    then
+      break
+    end
+    function_node = function_node:parent()
+  end
+
+  if not function_node then
+    print "Nenhuma função encontrada sob o cursor."
+    return
+  end
+
+  -- Extrai o texto da definição da função
+  local text = ts_utils.get_node_text(function_node)[1]
+
+  -- Padrão Lua para capturar o nome da função e os argumentos
+  local function_name, args_string = text:match "(%w+)%s*%((.-)%)"
+  if not function_name then
+    print "Não foi possível extrair detalhes da função."
+    return
+  end
+
+  -- Prepara o comentário para inserção
+  local comment = { "Nome da função: " .. function_name }
+  for arg in args_string:gmatch "[^,%s]+%s+([^,%s]+)" do
+    table.insert(comment, "Argumento: " .. arg)
+  end
+
+  -- Insere o comentário acima da definição da função
+  local start_row, _, _ = function_node:start()
+  vim.api.nvim_buf_set_lines(bufnr, start_row, start_row, false, comment)
+end
+
+-- Comando para gerar o Javadoc
+vim.api.nvim_create_user_command(
+  "GenerateJavadoc",
+  generate_javadoc_comment,
+  {}
+)
+//////////////////////////// version 3 \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\ ]]
+
+--[[ version 4
+local function print_function_details_above()
+  -- Obtém o parser Tree-sitter para o buffer atual
+  local parser = vim.treesitter.get_parser(0)
+  local tree = parser:parse()[1]
+  local root = tree:root()
+  local cursor_pos = vim.api.nvim_win_get_cursor(0)
+  local cursor_row = cursor_pos[1] - 1 -- Ajuste para índice base-0
+
+  local function_node
+
+  -- Função para encontrar o nó da função baseado na posição do cursor
+  local function find_function_node(node)
+    if
+      node:type() == "function_definition"
+      or node:type() == "function_declaration"
+    then
+      local start_row, _, end_row, _ = node:range()
+      if cursor_row >= start_row and cursor_row <= end_row then
+        function_node = node
+        return true -- Encontrou o nó da função
+      end
+    end
+
+    for child in node:iter_children() do
+      if find_function_node(child) then
+        return true
+      end
+    end
+  end
+
+  find_function_node(root)
+
+  if function_node then
+    -- Extrai o nome da função e os argumentos
+    local function_name =
+      vim.treesitter.get_node_text(function_node:field("name")[1], 0)
+    local params = function_node:field("parameters")[1]
+    local args_texts = {}
+    if params then
+      for _, param in ipairs(params:field "declarator") do
+        local param_name = vim.treesitter.get_node_text(param, 0)
+        table.insert(
+          args_texts,
+          " * @param " .. param_name .. " - description of parameter."
+        )
+      end
+    end
+
+    -- Prepara o comentário a ser inserido
+    local comment_lines = {
+      "/**",
+      " * A brief description. A more elaborate function description",
+      unpack(args_texts),
+      " * @see test_" .. function_name .. "()",
+      " * @return description of return",
+      " */",
+    }
+
+    -- Obtém a linha de início da função e insere o comentário acima dela
+    local start_row, _, _ = function_node:start()
+    vim.api.nvim_buf_set_lines(0, start_row, start_row, false, comment_lines)
+  else
+    print "Nenhuma função encontrada sob o cursor."
+  end
+end
+
+-- Vincula a função a um comando para fácil acesso
+vim.api.nvim_create_user_command(
+  "PrintFunctionDetailsAbove",
+  print_function_details_above,
+  {}
+)
+
+//////////////////////////// version 4 \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\ ]]
+
+--[[ version 5
+local function print_function_name_and_params()
+  local bufnr = vim.api.nvim_get_current_buf()
+  local cursor_pos = vim.api.nvim_win_get_cursor(0)
+  local cursor_row = cursor_pos[1] - 1 -- Ajuste para índice base-0
+
+  local parser = vim.treesitter.get_parser(bufnr)
+  local tree = parser:parse()[1]
+  local root = tree:root()
+
+  local function find_function_node(node)
+    if
+      node:type() == "function_definition"
+      or node:type() == "function_declaration"
+    then
+      local start_row, _, end_row, _ = node:range()
+      if cursor_row >= start_row and cursor_row <= end_row then
+        return node
+      end
+    end
+    for child in node:iter_children() do
+      local found = find_function_node(child)
+      if found then
+        return found
+      end
+    end
+  end
+
+  local function_node = find_function_node(root)
+  if not function_node then
+    print "Nenhuma função encontrada sob o cursor."
+    return
+  end
+
+  -- Encontrar o nome da função
+  local func_name = ""
+  for child in function_node:iter_children() do
+    if child:type() == "identifier" then
+      func_name = vim.treesitter.query.get_node_text(child, bufnr)
+      break
+    end
+  end
+  if func_name == "" then
+    print "Não foi possível encontrar o nome da função."
+    return
+  end
+
+  print("nome da função: " .. func_name)
+
+  -- Iterar sobre os parâmetros
+  for node in function_node:iter_children() do
+    if node:type() == "parameter_list" or node:type() == "parameters" then
+      for param in node:iter_children() do
+        if param:type() == "parameter_declaration" then
+          for identifier in param:iter_children() do
+            if identifier:type() == "identifier" then
+              local param_name =
+                vim.treesitter.query.get_node_text(identifier, bufnr)
+              print("parametro: " .. param_name)
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+vim.api.nvim_create_user_command(
+  "PrintFunctionNameAndParams",
+  print_function_name_and_params,
+  {}
+)
+//////////////////////////// version 5 \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\ ]]
+
+--[[ version 6
+
+local function print_function_name_and_params()
+  local bufnr = vim.api.nvim_get_current_buf()
+  local cursor_pos = vim.api.nvim_win_get_cursor(0)
+  local cursor_row, cursor_col = cursor_pos[1] - 1, cursor_pos[2]
+
+  local parser = vim.treesitter.get_parser(bufnr)
+  local tree = parser:parse()[1]
+  local root = tree:root()
+
+  local function_node
+
+  -- Função para encontrar o nó da função mais próximo baseado na posição do cursor
+  local function find_function_node(node)
+    if
+      node:type() == "function_definition"
+      or node:type() == "function_declaration"
+    then
+      local start_row, _, end_row, _ = node:range()
+      if cursor_row >= start_row and cursor_row <= end_row then
+        function_node = node
+        return -- Encerra a busca assim que encontrar o nó
+      end
+    end
+    for child in node:iter_children() do
+      find_function_node(child)
+      if function_node then
+        return
+      end -- Encerra a busca assim que encontrar o nó
+    end
+  end
+
+  find_function_node(root)
+
+  if not function_node then
+    print "Nenhuma função encontrada sob o cursor."
+    return
+  end
+
+  -- Extrair e imprimir o nome da função
+  local func_name_node = function_node:child(1)
+  if func_name_node then
+    local func_name = vim.treesitter.get_node_text(func_name_node, bufnr)
+    print("nome da função: " .. func_name)
+
+    -- Encontrar e imprimir os parâmetros
+    local parameter_list_node = function_node:child(2)
+    if parameter_list_node then
+      for _, parameter in ipairs(parameter_list_node:field "declarator") do
+        -- Tentativa de encontrar diretamente os identificadores dos parâmetros
+        if parameter:type() == "identifier" then
+          local param_name = vim.treesitter.get_node_text(parameter, bufnr)
+          print("parametro: " .. param_name)
+        else
+          -- Se os parâmetros são mais complexos, tenta achar um identificador dentro
+          for ident in parameter:iter_children() do
+            if ident:type() == "identifier" then
+              local ident_name = vim.treesitter.get_node_text(ident, bufnr)
+              print("parametro: " .. ident_name)
+              break
+            end
+          end
+        end
+      end
+    end
+  else
+    print "Não foi possível encontrar o nome da função."
+  end
+end
+
+vim.api.nvim_create_user_command(
+  "PrintFunctionNameAndParams",
+  print_function_name_and_params,
+  {}
+)
+
+//////////////////////////// version 6 \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\ ]]
+
+--[[ version 7
+local function print_function_name_and_params()
+  local bufnr = vim.api.nvim_get_current_buf()
+  local cursor_pos = vim.api.nvim_win_get_cursor(0)
+  local cursor_row = cursor_pos[1] - 1 -- Linhas são base-0 no contexto do treesitter
+
+  local parser = vim.treesitter.get_parser(bufnr)
+  local tree = parser:parse()[1]
+  local root = tree:root()
+
+  local function find_function_node(node)
+    for _, child in ipairs(node:children()) do
+      if child:type() == "function_definition" then
+        local start_row, _, end_row, _ = child:range()
+        if cursor_row >= start_row and cursor_row <= end_row then
+          return child
+        end
+      end
+      local found = find_function_node(child)
+      if found then
+        return found
+      end
+    end
+  end
+
+  local function_node = find_function_node(root)
+  if not function_node then
+    print "Nenhuma função encontrada sob o cursor."
+    return
+  end
+
+  -- Extração do nome da função
+  local declarator = function_node:field("declarator")[1]
+  local identifier = declarator and declarator:field("declarator")[1]
+  local func_name = identifier
+      and vim.treesitter.query.get_node_text(identifier, bufnr)
+    or "unknown"
+
+  -- Extração e impressão dos parâmetros
+  local parameters = declarator:field("parameters")[1]
+  local param_names = {}
+  if parameters then
+    for param in parameters:iter_children() do
+      if param:type() == "parameter_declaration" then
+        local param_identifier = param:field("declarator")[1]
+        if param_identifier then
+          local param_name =
+            vim.treesitter.query.get_node_text(param_identifier, bufnr)
+          table.insert(param_names, param_name)
+        end
+      end
+    end
+  end
+
+  print("nome da função: " .. func_name)
+  for _, param_name in ipairs(param_names) do
+    print("parametro: " .. param_name)
+  end
+end
+
+vim.api.nvim_create_user_command(
+  "PrintFunctionNameAndParams",
+  print_function_name_and_params,
+  {}
+)
+//////////////////////////// version 7 \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\ ]]
+
+-- ----------------------------------------------------------------------- }}}
+
+--
+-- call edit_alternate#rule#add('c', {filename -> fnamemodify(filename, ':r') . '.h'})
+-- vim.fn["edit_alternate#rule#add"]("c", function(filename)
+--     if filename:find ".c" then
+--         return (filename:gsub("%.c", ".h"))
+--     else
+--         return (filename:gsub("%.h", ".c"))
+--     end
+-- end)
+-- print("This is getting sourced automatically")
+
+-- vim: set ft=lua nowrap:

@@ -1,0 +1,68 @@
+local function print_function_details_above()
+  local parser = vim.treesitter.get_parser(0)
+  local tree = parser:parse()[1]
+  local root = tree:root()
+  local cursor_pos = vim.api.nvim_win_get_cursor(0)
+  local cursor_row, cursor_col = cursor_pos[1] - 1, cursor_pos[2] -- Ajuste para índice base-0
+
+  local query = vim.treesitter.query.parse(
+    "c",
+    [[
+      (function_definition
+        declarator: (function_declarator
+          parameters: (parameter_list) @parameters
+          declarator: (identifier) @name))
+    ]]
+  )
+
+  -- Usando a query para encontrar o nó da função e seus parâmetros
+  for id, node in query:iter_captures(root, 0, cursor_row, cursor_row + 1) do
+    local name = query.captures[id]
+    if name == "name" then
+      local func_name = vim.treesitter.get_node_text(node, 0)
+      local parameters_node = query:get_capture(id + 1)
+
+      if parameters_node then
+        local params_text =
+          vim.treesitter.query.get_node_text(parameters_node, 0)
+        local args_texts = {}
+        for arg in params_text:gmatch "[^,%s]+%s+([^,%s]+)" do
+          table.insert(
+            args_texts,
+            " * @param " .. arg .. " - description of parameter."
+          )
+        end
+
+        -- Prepara o comentário a ser inserido
+        local comment_lines = {
+          "/**",
+          " * A brief description. A more elaborate function description",
+          unpack(args_texts),
+          " * @see test_" .. func_name .. "()",
+          " * @return description of return",
+          " */",
+        }
+
+        -- Insere o comentário acima da definição da função
+        local start_row, _, _ = node:start()
+        vim.api.nvim_buf_set_lines(
+          0,
+          start_row,
+          start_row,
+          false,
+          comment_lines
+        )
+        return
+      end
+    end
+  end
+
+  print "Nenhuma função encontrada sob o cursor."
+end
+
+-- Vincula a função a um comando para fácil acesso
+vim.api.nvim_create_user_command(
+  "PrintFunctionDetailsAbove",
+  print_function_details_above,
+  {}
+)

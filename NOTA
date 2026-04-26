@@ -1,0 +1,57 @@
+    vim.cmd "normal j"  ->  vim.cmd.normal "j"
+
+No Neovim, você pode usar o comando :lua vim.cmd.FuncaoVim para chamar qualquer função interna do VimScript diretamente do Lua. Essa abordagem é útil para integrar funcionalidades do Vim ao configurar o Neovim em Lua. Aqui estão algumas das funções mais comuns que podem ser escritas dessa forma:
+
+1. Abrir e fechar arquivos e janelas:
+
+vim.cmd.edit('arquivo.txt')      -- Abre um arquivo específico
+vim.cmd.split()                  -- Divide a janela (split horizontal)
+vim.cmd.vsplit()                 -- Divide a janela (split vertical)
+vim.cmd.close()                  -- Fecha a janela atual
+
+
+2. Movimentação e navegação:
+
+vim.cmd.wincmd('w')              -- Move para a próxima janela
+vim.cmd.buffer(1)                -- Vai para o buffer número 1
+
+
+3. Configuração de layout e modos:
+
+vim.cmd.set('number')            -- Ativa a numeração de linhas
+vim.cmd.set('relativenumber')    -- Ativa numeração relativa
+vim.cmd.set('cursorline')        -- Ativa a linha do cursor
+vim.cmd.startinsert()            -- Entra no modo de inserção
+vim.cmd.stopinsert()             -- Sai do modo de inserção
+
+
+4. Edição de texto:
+
+vim.cmd.yank()                   -- Copia a seleção atual
+vim.cmd.delete()                 -- Deleta a seleção atual
+vim.cmd.put()                    -- Cola o conteúdo do registro padrão
+
+
+5. Salvamento e fechamento de arquivos:
+
+vim.cmd.write()                  -- Salva o arquivo atual
+vim.cmd.quit()                   -- Sai do arquivo atual
+vim.cmd.wq()                     -- Salva e fecha o arquivo atual
+vim.cmd.bdelete()                -- Fecha o buffer atual
+
+
+6. Busca e substituição:
+
+vim.cmd.substitute('%s/old/new/g')  -- Substitui "old" por "new" no texto
+vim.cmd.nohlsearch()                -- Desativa o destaque da busca
+
+
+7. Plugins e comandos personalizados:
+
+vim.cmd('PlugInstall')             -- Roda um comando de plugin (ex: PlugInstall)
+vim.cmd('NvimTreeToggle')          -- Chama um comando de plugin (ex: NvimTreeToggle)
+
+
+
+Além dessas, praticamente qualquer comando que você rodaria em linha de comando no Vim pode ser adaptado com vim.cmd. É uma forma poderosa de mesclar as capacidades de Lua e VimScript no Neovim!
+

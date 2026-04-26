@@ -1,0 +1,301 @@
+local M = {}
+
+local ts = vim.treesitter
+
+-- ============== utils =================
+local function trim(s)
+	return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+local function collapse_ws(s)
+	return (s:gsub("%s+", " "))
+end
+
+-- Evita comentar dentro de bloco de comentário
+local function nao_em_comentario()
+	local node = ts.get_node()
+	if not node then
+		return true
+	end
+	while node do
+		if node:type():find("comment") then
+			return false
+		end
+		node = node:parent()
+	end
+	return true
+end
+
+-- Sobe até a função (Lua e C/C++)
+local function asc_func_node(node)
+	while node do
+		local t = node:type()
+		if t == "function_declaration" or t == "local_function" or t == "function_definition" or t == "function" then
+			return node
+		end
+		node = node:parent()
+	end
+	return nil
+end
+
+-- ============== Lua signature =================
+local function get_lua_signature(fn_node, bufnr)
+	local name = "função_anônima"
+	local params_src = "()"
+
+	local name_field = fn_node:field("name")
+	if name_field and name_field[1] then
+		name = vim.treesitter.get_node_text(name_field[1], bufnr)
+	end
+
+	local params_field = fn_node:field("parameters")
+	if params_field and params_field[1] then
+		params_src = vim.treesitter.get_node_text(params_field[1], bufnr)
+	else
+		for child in fn_node:iter_children() do
+			local ct = child:type()
+			if ct == "parameters" or ct:find("parameter") then
+				params_src = vim.treesitter.get_node_text(child, bufnr)
+				break
+			end
+		end
+	end
+
+	-- lista de nomes
+	local inside = params_src:match("^%((.*)%)$") or params_src
+	local params = {}
+	if trim(inside) ~= "" then
+		for p in inside:gmatch("[^,]+") do
+			p = trim(p):gsub("=.*$", "")
+			table.insert(params, { name = p, type = "any" })
+		end
+	end
+
+	return {
+		lang = "lua",
+		name = name,
+		params = params, -- { {name=..., type="any"}, ... }
+		ret_type = "any",
+	}
+end
+
+-- ============== C/C++ signature =================
+-- Heurística: tree-sitter-cpp tem em function_definition:
+--  decl_specifier_seq? (tipo/qualif) + declarator (nome+params) + virt_specifier_seq? + body
+--  "declarator" tem fields: declarator (identifier ou qualified_id), parameters (parameter_list)
+local cpp_ignore_tokens = {
+	["static"] = true,
+	["inline"] = true,
+	["constexpr"] = true,
+	["consteval"] = true,
+	["constinit"] = true,
+	["virtual"] = true,
+	["friend"] = true,
+	["extern"] = true,
+	["mutable"] = true,
+	["register"] = true,
+	["volatile"] = true,
+	["signed"] = true,
+	["unsigned"] = true,
+	["short"] = true,
+	["long"] = true,
+	["__attribute__"] = true,
+}
+
+local function text_of(node, bufnr)
+	return vim.treesitter.get_node_text(node, bufnr)
+end
+
+local function node_range_text(bufnr, srow, scol, erow, ecol)
+	local lines = vim.api.nvim_buf_get_text(bufnr, srow, scol, erow, ecol, {})
+	return table.concat(lines, "\n")
+end
+
+-- Extrai (nome qualificado, parâmetro-lista texto, tipo de retorno aproximado)
+local function get_cpp_signature(fn_node, bufnr)
+	local name = "função_anônima"
+	local params_src = "()"
+	local ret_type = "any"
+
+	-- nome/params ficam no "declarator"
+	local declarator = fn_node:field("declarator")[1]
+	if declarator then
+		-- nome (qualified_id ou identifier) fica em field "declarator"
+		local idnode = declarator:field("declarator")[1]
+		if idnode then
+			name = text_of(idnode, bufnr)
+		else
+			-- fallback: pegue texto do declarator até "("
+			local txt = text_of(declarator, bufnr)
+			local pre = txt:match("^([^%(]+)%(")
+			if pre then
+				name = trim(pre)
+			end
+		end
+
+		-- parâmetros
+		local pnode = declarator:field("parameters")[1]
+		if pnode then
+			params_src = text_of(pnode, bufnr)
+			-- garante formato "(...)"
+			if not params_src:match("^%s*%(") then
+				params_src = "(" .. params_src .. ")"
+			end
+		end
+	end
+
+	-- tipo de retorno = texto entre início da function_definition e início do declarator,
+	-- removendo qualificadores e colapsando espaços.
+	local fn_srow, fn_scol = fn_node:range()
+	local dec_srow, dec_scol = 0, 0
+	if declarator then
+		dec_srow, dec_scol = declarator:range()
+	end
+	if declarator then
+		local pre = node_range_text(bufnr, fn_srow, fn_scol, dec_srow, dec_scol)
+		pre = collapse_ws(trim(pre))
+		-- remove qualificadores conhecidos
+		local parts = {}
+		for tok in pre:gmatch("[%w_:<>~%*&%[%]]+") do
+			if not cpp_ignore_tokens[tok] then
+				table.insert(parts, tok)
+			end
+		end
+		if #parts > 0 then
+			ret_type = table.concat(parts, " ")
+			-- exemplos: "bool", "int", "std::string", "MyType*", "auto"
+		end
+	end
+
+	-- parse parâmetros em pares (nome, tipo) por heurística
+	local params = {}
+	local inside = params_src:match("^%((.*)%)$") or ""
+	inside = trim(inside)
+	if inside ~= "" then
+		for raw in inside:gmatch("[^,]+") do
+			local tok = trim(raw)
+			if tok == "..." then
+				table.insert(params, { name = "...", type = "any" })
+			else
+				-- estratégia: último identificador é o nome; resto é o tipo
+				-- cobre: "const wxString& s", "int a", "MyNS::T&& t", "int* p"
+				local name_id = tok:match("([_%w]+)%s*$") or tok
+				-- evita palavras-chave como "const"/"volatile" virarem "nome"
+				if name_id and name_id ~= "const" and name_id ~= "volatile" then
+					local type_part = trim(tok:sub(1, #tok - #name_id))
+					type_part = trim(type_part:gsub("[%*&%s]*$", "")) -- tira espaços/*/& do final
+					if type_part == "" then
+						type_part = "any"
+					end
+					table.insert(params, { name = name_id, type = collapse_ws(type_part) })
+				else
+					table.insert(params, { name = tok, type = "any" })
+				end
+			end
+		end
+	end
+
+	return {
+		lang = "cpp",
+		name = name,
+		params = params, -- { {name=..., type=...}, ... }
+		ret_type = ret_type, -- ex: "bool"
+	}
+end
+
+-- Detecta linguagem do buffer
+local function get_signature(fn_node, bufnr)
+	local ft = vim.bo.filetype
+	if ft == "lua" then
+		return get_lua_signature(fn_node, bufnr)
+	elseif ft == "c" or ft == "cpp" or ft == "cuda" or ft == "objc" or ft == "objcpp" then
+		return get_cpp_signature(fn_node, bufnr)
+	else
+		-- fallback genérico: tenta Lua-style
+		return get_lua_signature(fn_node, bufnr)
+	end
+end
+
+-- Preferir bloco /** */ em C/C++; linha em Lua
+local function comment_style()
+	local ft = vim.bo.filetype
+	if ft == "c" or ft == "cpp" or ft == "cuda" or ft == "objc" or ft == "objcpp" then
+		return { style = "block", open = "/**", mid = " * ", close = " */" }
+	end
+	-- demais: usar commentstring (se existir) e forçar '--- ' em Lua
+	local cs = vim.bo.commentstring or "%s"
+	cs = cs:gsub("^%s+", ""):gsub("%s+$", "")
+	local pre = cs:match("^(.*)%%s")
+	if not pre or pre == "" then
+		pre = "-- "
+	end
+	if vim.bo.filetype == "lua" then
+		pre = "--- "
+	end
+	return { style = "line", pre = pre }
+end
+
+-- Evita duplicar se a 1ª linha do bloco já estiver logo acima
+local function acima_ja_tem(bufnr, row, first_line)
+	if row == 0 then
+		return false
+	end
+	local prev = vim.api.nvim_buf_get_lines(bufnr, row - 1, row, false)[1]
+	return prev == first_line
+end
+
+-- Monta bloco LDoc/Javadoc-like
+local function build_doc(sig)
+	local st = comment_style()
+	local lines, first
+
+	if st.style == "block" then
+		lines = { st.open }
+		table.insert(lines, st.mid .. "@function " .. sig.name)
+		for _, p in ipairs(sig.params) do
+			table.insert(lines, st.mid .. string.format("@param %s %s", p.name, p.type or "any"))
+		end
+		table.insert(lines, st.mid .. string.format("@return %s", sig.ret_type or "any"))
+		table.insert(lines, st.close)
+		first = lines[1]
+	else
+		lines = { st.pre .. "@function " .. sig.name }
+		for _, p in ipairs(sig.params) do
+			table.insert(lines, st.pre .. string.format("@param %s %s", p.name, p.type or "any"))
+		end
+		table.insert(lines, st.pre .. string.format("@return %s", sig.ret_type or "any"))
+		first = lines[1]
+	end
+
+	return lines, first
+end
+
+-- ============== comando principal =================
+function M.inserir_comentario_funcao()
+	if not nao_em_comentario() then
+		return
+	end
+
+	local bufnr = vim.api.nvim_get_current_buf()
+	local node = ts.get_node()
+	if not node then
+		return
+	end
+
+	local fn_node = asc_func_node(node)
+	if not fn_node then
+		vim.notify("Não está dentro de uma função.", vim.log.levels.INFO)
+		return
+	end
+
+	local start_row = fn_node:range()
+	local sig = get_signature(fn_node, bufnr)
+	local block, first = build_doc(sig)
+
+	if acima_ja_tem(bufnr, start_row, first) then
+		return
+	end
+
+	vim.api.nvim_buf_set_lines(bufnr, start_row, start_row, false, block)
+end
+
+return M

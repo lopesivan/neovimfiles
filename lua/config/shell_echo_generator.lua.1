@@ -1,0 +1,61 @@
+local M = {}
+
+-- Lê conteúdo selecionado visualmente
+local function get_visual_selection()
+    local bufnr = vim.api.nvim_get_current_buf()
+    local start = vim.fn.getpos("'<")
+    local finish = vim.fn.getpos("'>")
+
+    local start_line = start[2] - 1
+    local start_col  = start[3] - 1
+    local end_line   = finish[2] - 1
+    local end_col    = finish[3] - 1
+
+    local lines = vim.api.nvim_buf_get_lines(bufnr, start_line, end_line + 1, false)
+
+    -- Ajuste da primeira e última linha conforme seleção
+    lines[1]     = string.sub(lines[1], start_col + 1)
+    lines[#lines] = string.sub(lines[#lines], 1, end_col)
+
+    return lines, end_line
+end
+
+-- Extrai variáveis no padrão VAR="algo" ou VAR=${algo}
+local function extract_variables(lines)
+    local vars = {}
+
+    for _, line in ipairs(lines) do
+        local var = line:match("^%s*([%u_%d]+)%s*=")
+        if var then
+            table.insert(vars, var)
+        end
+    end
+
+    return vars
+end
+
+-- Insere abaixo do bloco
+local function insert_echoes(echo_lines, insert_at)
+    vim.api.nvim_buf_set_lines(0, insert_at + 1, insert_at + 1, false, echo_lines)
+end
+
+-- Função principal
+function M.generate_shell_echoes()
+    local lines, end_line = get_visual_selection()
+    local vars = extract_variables(lines)
+
+    if #vars == 0 then
+        print("Nenhuma variável encontrada.")
+        return
+    end
+
+    local echo_lines = {}
+    for _, v in ipairs(vars) do
+        table.insert(echo_lines, string.format('echo %s = ${%s}', v, v))
+    end
+
+    insert_echoes(echo_lines, end_line)
+end
+
+return M
+

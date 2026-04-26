@@ -1,0 +1,49 @@
+return {
+  "neovim/nvim-lspconfig",
+  config = function()
+    vim.lsp.set_log_level("DEBUG")
+
+    local lspconfig = require("lspconfig")
+    local configs = require("lspconfig.configs")
+
+    local roslyn_path =
+      vim.fn.expand("~/.dotnet/roslyn/content/LanguageServer/linux-x64/Microsoft.CodeAnalysis.LanguageServer")
+    vim.fn.mkdir(vim.fn.expand("~/.cache/roslyn"), "p")
+
+    -- Registrar configuração na API antiga
+    configs.roslyn_lsp = {
+      default_config = {
+        cmd = {
+          roslyn_path,
+          "--logLevel=Information",
+          "--extensionLogDirectory=" .. vim.fn.expand("~/.cache/roslyn"),
+        },
+        filetypes = { "cs", "razor" },
+        root_dir = lspconfig.util.root_pattern("*.csproj", "*.sln"),
+        init_options = {},
+        settings = {},
+      },
+    }
+
+    -- Setup
+    lspconfig.roslyn_lsp.setup({
+      autostart = true,
+      on_attach = function(client, bufnr)
+        vim.notify("✓ Roslyn LSP conectado!", vim.log.levels.INFO)
+
+        local opts = { buffer = bufnr, noremap = true, silent = true }
+        vim.keymap.set("n", "gd", vim.lsp.buf.definition, opts)
+        vim.keymap.set("n", "K", vim.lsp.buf.hover, opts)
+        vim.keymap.set("n", "gi", vim.lsp.buf.implementation, opts)
+        vim.keymap.set("n", "gr", vim.lsp.buf.references, opts)
+        vim.keymap.set("n", "<leader>rn", vim.lsp.buf.rename, opts)
+        vim.keymap.set("n", "<leader>ca", vim.lsp.buf.code_action, opts)
+      end,
+      on_new_config = function(config, root_dir)
+        vim.notify("Roslyn: novo config para root " .. root_dir, vim.log.levels.DEBUG)
+      end,
+    })
+
+    vim.notify("Roslyn LSP configurado", vim.log.levels.INFO)
+  end,
+}

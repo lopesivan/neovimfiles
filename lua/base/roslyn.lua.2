@@ -1,0 +1,48 @@
+return {
+  "seblj/roslyn.nvim",
+  ft = { "cs", "razor" },
+  lazy = false,
+  opts = {
+    exe = {
+      "dotnet",
+      vim.fs.joinpath(
+        vim.fn.expand("~/.dotnet/roslyn"),
+        "content",
+        "LanguageServer",
+        "linux-x64",
+        "Microsoft.CodeAnalysis.LanguageServer.dll"
+      ),
+    },
+    filewatching = true,
+  },
+  config = function(_, opts)
+    require("roslyn").setup(opts)
+
+    -- Configurar keymaps após o LSP anexar
+    vim.api.nvim_create_autocmd("LspAttach", {
+      group = vim.api.nvim_create_augroup("roslyn-lsp-attach", { clear = true }),
+      callback = function(args)
+        local client = vim.lsp.get_client_by_id(args.data.client_id)
+        if client and client.name == "roslyn" then
+          local bufnr = args.buf
+          local keymap_opts = { noremap = true, silent = true, buffer = bufnr }
+
+          vim.keymap.set("n", "gd", vim.lsp.buf.definition, keymap_opts)
+          vim.keymap.set("n", "K", vim.lsp.buf.hover, keymap_opts)
+          vim.keymap.set("n", "gi", vim.lsp.buf.implementation, keymap_opts)
+          vim.keymap.set("n", "gr", vim.lsp.buf.references, keymap_opts)
+          vim.keymap.set("n", "<leader>rn", vim.lsp.buf.rename, keymap_opts)
+          vim.keymap.set("n", "<leader>ca", vim.lsp.buf.code_action, keymap_opts)
+          vim.keymap.set("n", "<leader>f", function()
+            vim.lsp.buf.format({ async = true })
+          end, keymap_opts)
+
+          -- Habilitar inlay hints se disponível
+          if client.server_capabilities.inlayHintProvider then
+            vim.lsp.inlay_hint.enable(true, { bufnr = bufnr })
+          end
+        end
+      end,
+    })
+  end,
+}

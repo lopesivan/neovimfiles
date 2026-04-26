@@ -1,0 +1,199 @@
+-- File: ~/.config/nvim/luasnip/zsh.lua
+-- Last Change: Fri, 31 Oct 2025 - _skel com condição combinada
+
+local ls = require('luasnip')
+local fmt = require('luasnip.extras.fmt').fmt
+local conditions = require('luasnip.extras.conditions')
+local line_begin = conditions.line_begin -- ✅ Importada para reutilização
+
+-- some shorthands...
+local s = ls.snippet
+local n = ls.snippet_node
+local t = ls.text_node
+local i = ls.insert_node
+local f = ls.function_node
+local d = ls.dynamic_node
+local a = ls.extend_decorator.apply(s, { snippetType = 'autosnippet' })
+
+ls.config.set_config({
+  history = true,
+  ext_base_prio = 200,
+  ext_prio_increase = 1,
+  enable_autosnippets = true,
+  store_selection_keys = '<Tab>',
+})
+
+vim.keymap.set({ 'i', 's' }, '<C-l>', function()
+  if ls.choice_active() then ls.change_choice(1) end
+end)
+
+vim.keymap.set({ 'i', 's' }, '<C-h>', function()
+  if ls.choice_active() then ls.change_choice(-1) end
+end)
+
+local return_filename = function()
+  local buf_name = vim.api.nvim_buf_get_name(0)
+  local home_dir = vim.fn.expand('~')
+
+  if buf_name:sub(1, #home_dir) == home_dir then return '~/' .. buf_name:sub(#home_dir + 2) end
+
+  return buf_name
+end
+
+local fulldate = function() return { os.date('%a, %b %Y/%m/%d - %H:%M:%S') } end
+
+local get_visual = function(_, parent)
+  if #parent.snippet.env.SELECT_RAW > 0 then
+    return n(nil, i(1, parent.snippet.env.SELECT_RAW))
+  else
+    return n(nil, i(1))
+  end
+end
+
+-- ⭐⭐ CONDIÇÕES REUTILIZÁVEIS - VERSÃO OTIMIZADA ⭐⭐
+local function absolute_file_start(line_to_cursor)
+  local line_num = vim.api.nvim_win_get_cursor(0)[1]
+  local at_line_start = line_to_cursor:match('^%s*$') ~= nil
+  return line_num == 1 and at_line_start
+end
+
+-- ✅ NOVA FUNÇÃO: line_start mais rigorosa (considera espaços)
+local function line_start()
+  local pos = vim.api.nvim_win_get_cursor(0)
+  local col_num = pos[2] -- 0-based
+  local line_text = vim.api.nvim_get_current_line()
+  local prefix = line_text:sub(1, col_num)
+
+  -- Verifica se o prefixo (texto antes do cursor) está vazio
+  -- Isso inclui: string vazia ou apenas espaços/abas
+  return prefix:match('^%s*$') ~= nil
+end
+
+local function is_first_line_first_char()
+  local line_num = vim.api.nvim_win_get_cursor(0)[1]
+  return line_num == 1 and line_start() -- ✅ Agora usando line_start customizada
+end
+
+ls.add_snippets(nil, {
+  zsh = {
+    s('shebang', {
+      t({ '#!/usr/bin/env zsh', '' }),
+      i(0),
+    }),
+
+    s(
+      {
+        trig = 'if',
+        namr = 'Conditional',
+        desc = 'Conditional statement',
+        wordTrig = false,
+      },
+      fmt(
+        [[
+     if <>; then
+       <>
+     fi
+     <>
+    ]],
+        { i(1, 'condition'), i(2, 'action'), i(0) },
+        { delimiters = '<>' }
+      )
+    ),
+
+    s(
+      {
+        trig = 'cfor',
+        namr = 'for_loop',
+        desc = 'For loop (C style)',
+        wordTrig = false,
+      },
+      fmt(
+        [[
+      for ((i=1; <>; i++));{
+        <>
+      }
+      <>
+      ]],
+        {
+          i(1, 'i==10'),
+          i(2, '# action'),
+          i(0, '# jump here'),
+        },
+        { delimiters = '<>' }
+      )
+    ),
+
+    -- ⭐⭐ SNIPPET SKEL - CONDIÇÕES REUTILIZÁVEIS E OTIMIZADAS ⭐⭐
+    s({
+      trig = '_skel',
+      namr = 'File_skeleton',
+      dscr = 'File header - only absolute beginning of file',
+    }, {
+      t({ '#!/usr/bin/env zsh', '' }),
+      t({ '# File: ' }),
+      f(return_filename, {}),
+      t({ '', '# Last Change: ' }),
+      f(fulldate, {}),
+      t({ '', '' }),
+      t({ '', '' }),
+      i(0),
+    }, {
+      show_condition = absolute_file_start,
+      condition = is_first_line_first_char, -- ✅ Agora com line_start customizada
+    }),
+
+    a(
+      {
+        trig = 'qw',
+        namr = 'command_wrapper',
+        dscr = 'Wrap selection with command substitution',
+        wordTrig = false,
+      },
+      fmt(
+        [[
+    $(<>) <>
+    ]],
+        { d(1, get_visual), i(0) },
+        { delimiters = '<>' }
+      )
+    ),
+
+    a(
+      {
+        trig = 'ctest',
+        namr = 'command_test_aliases',
+        dscr = 'Zsh command test with alias block',
+        wordTrig = false,
+      },
+      fmt(
+        [[
+  (( $+commands[{}] )) && (
+    {}
+  )
+  {}
+  ]],
+        {
+          i(1, 'command_name'),
+          i(2, '# aliases or commands'),
+          i(0),
+        }
+      )
+    ),
+
+    a(
+      {
+        trig = 'csu',
+        namr = 'command_substitution',
+        dscr = 'Command substitution with visual selection',
+        wordTrig = false,
+      },
+      fmt(
+        [[
+     $( <> ) <>
+    ]],
+        { d(1, get_visual), i(0) },
+        { delimiters = '<>' }
+      )
+    ),
+  },
+})

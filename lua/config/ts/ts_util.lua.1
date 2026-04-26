@@ -1,0 +1,101 @@
+-- lua/config/ts_util.lua
+local M = {}
+
+local ts = vim.treesitter
+
+-- Compatibilidade: Neovim novo (query.parse) e antigo (query.parse_query)
+local function compile_query(lang, src)
+  -- tente API nova
+  local ok, q = pcall(ts.query.parse, lang, src)
+  if ok and q then return q end
+
+  -- tente API antiga
+  local ok2, q2 = pcall(ts.query.parse_query, lang, src)
+  if ok2 and q2 then return q2 end
+
+  -- Se falhar, mostre o erro de forma clara
+  local msg = "Falha ao compilar query para '"..tostring(lang).."'."
+  if not ok and type(q) == "string" then
+    msg = msg .. "\nDetalhes (parse): " .. q
+  end
+  if not ok2 and type(q2) == "string" then
+    msg = msg .. "\nDetalhes (parse_query): " .. q2
+  end
+  error(msg)
+end
+
+-- Query: funções nomeadas em Lua (globais e 'local function'), com seus parâmetros
+-- OBS: os tipos abaixo existem no grammar oficial de tree-sitter-lua.
+local QUERY_SRC = [[
+  (function_declaration
+    name: (_) @fname
+    parameters: (parameters) @params)
+
+  (local_function
+    name: (_) @fname
+    parameters: (parameters) @params)
+]]
+
+function M.ts_funx()
+  local bufnr = 0
+  local lang = vim.bo[bufnr].filetype
+
+  -- garanta que o parser exista p/ esse buffer/linguagem
+  local ok_parser, parser = pcall(ts.get_parser, bufnr, lang)
+  if not ok_parser or not parser then
+    print("Erro: parser TS para '" .. tostring(lang) .. "' indisponível. Rode :TSInstall " .. tostring(lang))
+    return
+  end
+
+  -- compila a query (com fallback e erro detalhado)
+  local query
+  local ok_q, err = pcall(function()
+    query = compile_query("lua", QUERY_SRC)
+  end)
+  if not ok_q then
+    print(err) -- mostra o erro detalhado da query
+    return
+  end
+
+  -- parseia o buffer e pega a raiz
+  local tree = parser:parse()[1]
+  if not tree then
+    print("Erro: parse falhou (árvore nil)")
+    return
+  end
+  local root = tree:root()
+
+  local found = 0
+  for _, match, _ in query:iter_matches(root, bufnr, 0, -1) do
+    found = found + 1
+
+    -- ordem das capturas: @fname, @params
+    local fname_node  = match[1]
+    local params_node = match[2]
+
+    local fname = fname_node and vim.treesitter.get_node_text(fname_node, bufnr) or "<sem_nome>"
+
+    -- coleta identificadores dentro de (parameters)
+    local params = {}
+    if params_node then
+      for child in params_node:iter_children() do
+        if child:named() and child:type() == "identifier" then
+          table.insert(params, vim.treesitter.get_node_text(child, bufnr))
+        end
+      end
+    end
+
+    if #params > 0 then
+      print(string.format("função: %s | params: %s", fname, table.concat(params, ", ")))
+    else
+      print(string.format("função: %s | params: (nenhum)", fname))
+    end
+  end
+
+  if found == 0 then
+    print("Nenhuma função nomeada encontrada (pelos padrões da query).")
+  end
+end
+
+return M
+

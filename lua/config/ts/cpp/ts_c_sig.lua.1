@@ -1,0 +1,185 @@
+-- lua/config/ts_c_sig.lua
+local M = {}
+
+-- pega nó no cursor (API nativa)
+local function node_at_cursor(bufnr)
+	local ok, node = pcall(vim.treesitter.get_node, { bufnr = bufnr or 0 })
+	if ok and node then
+		return node
+	end
+	-- fallback compatível
+	bufnr = bufnr or 0
+	local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+	row = row - 1
+	local okp, parser = pcall(vim.treesitter.get_parser, bufnr, "c")
+	if not okp or not parser then
+		return nil
+	end
+	local trees = parser:parse()
+	if not trees or not trees[1] then
+		return nil
+	end
+	return trees[1]:root():named_descendant_for_range(row, col, row, col)
+end
+
+local function text_of(node, bufnr)
+	if not node then
+		return ""
+	end
+	local ok, txt = pcall(vim.treesitter.get_node_text, node, bufnr or 0)
+	return ok and txt or ""
+end
+
+-- sobe até function_definition
+local function ascend_func(node)
+	while node do
+		if node:type() == "function_definition" then
+			return node
+		end
+		node = node:parent()
+	end
+	return nil
+end
+
+-- encontra o identifier (nome) dentro do declarator (recursivo)
+local function find_identifier(node)
+	if not node then
+		return nil
+	end
+	if node:type() == "identifier" then
+		return node
+	end
+	local fld = node:field("declarator")
+	if fld and fld[1] then
+		local got = find_identifier(fld[1])
+		if got then
+			return got
+		end
+	end
+	for ch in node:iter_children() do
+		if ch:named() then
+			local got = find_identifier(ch)
+			if got then
+				return got
+			end
+		end
+	end
+	return nil
+end
+
+-- conta '*' visíveis antes do nome no texto do declarator
+local function count_pointer_stars(declarator_txt)
+	-- remove qualquer "( ... )" para simplificar
+	local head = declarator_txt:gsub("%b()", "")
+	-- remove até o último identificador (fica só o prefixo)
+	-- exemplo: "**circular_element" → conta os '*'
+	local stars = 0
+	for _ in head:gmatch("%*") do
+		stars = stars + 1
+	end
+	return stars
+end
+
+-- extrai: retorno, nome, args[]
+function M.c_func_signature_vars()
+	local bufnr = vim.api.nvim_get_current_buf()
+	if vim.bo[bufnr].filetype ~= "c" then
+		return nil, nil, nil, "filetype não é 'c'"
+	end
+
+	local node = node_at_cursor(bufnr)
+	if not node then
+		return nil, nil, nil, "sem nó no cursor"
+	end
+
+	local f = ascend_func(node)
+	if not f then
+		return nil, nil, nil, "fora de function_definition"
+	end
+
+	-- campos relevantes no grammar de C
+	local decl_specs = f:field("type")[1] or f:field("declaration_specifiers")[1] -- alguns grammars usam 'type'
+	local declarator = f:field("declarator")[1]
+
+	-- nome
+	local fname = "func_anon"
+	do
+		local id = find_identifier(declarator)
+		if id then
+			fname = text_of(id, bufnr)
+		end
+	end
+
+	-- retorno
+	local ret_t = "void"
+	do
+		if decl_specs then
+			ret_t = (text_of(decl_specs, bufnr):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", ""))
+		end
+		if declarator then
+			local dtxt = text_of(declarator, bufnr)
+			local stars = count_pointer_stars(dtxt)
+			if stars > 0 then
+				ret_t = ret_t .. string.rep(" *", stars)
+			end
+		end
+		ret_t = ret_t ~= "" and ret_t or "void"
+	end
+
+	-- argumentos
+	local args = {}
+	do
+		local pfield = declarator and declarator:field("parameters")
+		local params = pfield and pfield[1] or nil
+		if params then
+			for ch in params:iter_children() do
+				if ch:named() then
+					local ct = ch:type()
+					if ct == "parameter_declaration" then
+						local pds = ch:field("type")[1] or ch:field("declaration_specifiers")[1]
+						local pdec = ch:field("declarator")[1]
+						local ptype = pds and text_of(pds, bufnr):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+							or "any"
+						local pname = "param"
+						if pdec then
+							local pid = find_identifier(pdec)
+							if pid then
+								pname = text_of(pid, bufnr)
+							end
+							-- combinar '*' do parâmetro
+							local ptxt = text_of(pdec, bufnr)
+							local stars = count_pointer_stars(ptxt)
+							if stars > 0 then
+								ptype = ptype .. string.rep(" *", stars)
+							end
+						end
+						table.insert(args, { type = ptype, name = pname })
+					elseif ct == "ellipsis" then
+						table.insert(args, { type = "variadic", name = "..." })
+					end
+				end
+			end
+		end
+	end
+
+	return ret_t, fname, args
+end
+
+-- util: imprime (para depurar rapidamente)
+function M.print_c_sig()
+	local ret_t, fname, args, err = M.c_func_signature_vars()
+	if err then
+		print("erro:", err)
+		return
+	end
+
+	local parts = {}
+	for _, p in ipairs(args or {}) do
+		table.insert(parts, string.format("%s %s", p.type, p.name))
+	end
+	print(string.format("return: %s", ret_t))
+	print(string.format("name  : %s", fname))
+	print(string.format("args  : (%s)", table.concat(parts, ", ")))
+end
+
+return M

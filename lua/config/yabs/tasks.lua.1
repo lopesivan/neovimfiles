@@ -1,0 +1,356 @@
+-- ~/.config/nvim/lua/config/yabs/tasks.lua
+local util          = require("config.yabs.util")
+-- local deploy_main  = util.deploy_main
+local capture       = util.capture_command_output
+local is_git_repo   = util.is_git_repo
+local load_from_env = util.load_commands_from_env
+
+local make          = require("config.neovim_dev").make
+local app           = require("config.neovim_dev").app
+local sh            = require("config.neovim_dev").sh
+local file_exists   = require("yabs.conditions").file_exists
+
+local tasks         = {
+
+    ["bash ./autogen.sh"]                                          = {
+        command   = function() sh({ "./autogen.sh" }) end,
+        opts      = { open_on_run = "always" },
+        condition = file_exists("autogen.sh"),
+        type      = "lua",
+    },
+
+    -- Make ------------------------------------------------------------------
+    make                                                           = {
+        command   = function() make({}) end,
+        opts      = { open_on_run = "always" },
+        type      = "lua",
+        condition = file_exists("Makefile"),
+    },
+    ["make run"]                                                   = { command = function() make({ "run" }) end, opts = { open_on_run = "always" }, condition = file_exists("Makefile"), type = "lua" },
+    ["make test"]                                                  = { command = function() make({ "test" }) end, opts = { open_on_run = "always" }, condition = file_exists("Makefile"), type = "lua" },
+    ["make clean"]                                                 = { command = function() make({ "clean" }) end, opts = { open_on_run = "always" }, condition = file_exists("Makefile"), type = "lua" },
+    ["make install"]                                               = { command = function() make({ "install" }) end, opts = { open_on_run = "always" }, condition = file_exists("Makefile"), type = "lua" },
+    ["make uninstall"]                                             = { command = function() make({ "uninstall" }) end, opts = { open_on_run = "always" }, condition = file_exists("Makefile"), type = "lua" },
+
+    -- Gradle/Gradlew --------------------------------------------------------
+    ["./gradlew run"]                                              = { command = function() app("./gradlew", { "run" }) end, condition = file_exists("gradlew"), type = "lua" },
+    ["./gradlew jar"]                                              = { command = function() app("./gradlew", { "jar" }) end, condition = file_exists("gradlew"), type = "lua" },
+    ["./gradlew clean"]                                            = { command = function() app("./gradlew", { "clean" }) end, condition = file_exists("gradlew"), type = "lua" },
+    ["./gradlew build"]                                            = { command = function() app("./gradlew", { "build" }) end, condition = file_exists("gradlew"), type = "lua" },
+    ["./gradlew --stop"]                                           = { command = function() app("./gradlew", { "--stop" }) end, condition = file_exists("gradlew"), type = "lua" },
+
+    -- Maven -----------------------------------------------------------------
+    ["mvn package -Dorg.slf4j.simpleLogger.defaultLogLevel=debug"] = {
+        command   = function() app("mvn", { "package", "-Dorg.slf4j.simpleLogger.defaultLogLevel=debug" }) end,
+        condition = file_exists("pom.xml"),
+        type      = "lua",
+    },
+    ["mvn compile"]                                                = { command = function() app("mvn", { "compile" }) end, condition = file_exists("pom.xml"), type = "lua" },
+    ["mvn clean"]                                                  = { command = function() app("mvn", { "clean" }) end, condition = file_exists("pom.xml"), type = "lua" },
+    ["mvn exec:java"]                                              = { command = function() app("mvn", { "exec:java" }) end, condition = file_exists("pom.xml"), type = "lua" },
+    ["mvn jar:jar"]                                                = { command = function() app("mvn", { "jar:jar" }) end, condition = file_exists("pom.xml"), type = "lua" },
+
+    -- Git -------------------------------------------------------------------
+    ["git push"]                                                   = {
+        command   = function() app("git", { "push" }) end,
+        desc      = "🚀 Push para repositório remoto",
+        condition = is_git_repo,
+        type      = "lua",
+    },
+
+    ["git cat-p file"]                                             = {
+        command   = function()
+            local filepath = vim.fn.expand("%:p")
+            if filepath == "" then
+                vim.notify("Nenhum arquivo aberto", vim.log.levels.WARN)
+                return
+            end
+            local git_root = vim.fn.systemlist("git rev-parse --show-toplevel 2>/dev/null")[1]
+            if vim.v.shell_error ~= 0 or not git_root or git_root == "" then
+                vim.notify("Não está em um repositório Git", vim.log.levels.ERROR)
+                return
+            end
+            local relative = filepath:sub(#git_root + 2)
+            if not filepath:find(git_root, 1, true) then
+                vim.notify("Arquivo fora do repo", vim.log.levels.ERROR)
+                return
+            end
+
+            local branch = vim.fn.input({ prompt = "Branch (vazio = staged): ", default = "", cancelreturn = nil })
+            if branch == nil then return end
+
+            local git_ref = (branch == "" and ":" .. relative) or (branch .. ":" .. relative)
+            app("git", { "cat-file", "-p", git_ref })
+            vim.notify(
+            ("Arquivo '%s' de %s"):format(relative, branch == "" and "staged" or ("branch '" .. branch .. "'")),
+                vim.log.levels.INFO)
+        end,
+        desc      = "📋 Mostra conteúdo do arquivo de branch específica",
+        condition = is_git_repo,
+        type      = "lua",
+    },
+
+    ["git checkout branch -- filename"]                            = {
+        command   = function()
+            local filepath = vim.fn.expand("%:p")
+            local git_root = vim.fn.systemlist("git rev-parse --show-toplevel")[1]
+            if not git_root or git_root == "" then
+                print("Não está dentro de um repositório Git.")
+                return
+            end
+            local relative = filepath:sub(#git_root + 2)
+            local branch   = vim.fn.input("[branch name] > ")
+            if branch == "" then
+                app("git", { "checkout", "--", relative })
+            else
+                app("git", { "checkout", branch, "--", relative })
+                print(("sobrescreve %s com conteúdo do %s"):format(relative, branch))
+            end
+        end,
+        desc      = "🔄 Sobrescreve arquivo com conteúdo de branch específica",
+        condition = is_git_repo,
+        type      = "lua",
+    },
+
+    ["git checkout novo -- ."]                                     = {
+        command   = function()
+            local branch = vim.fn.input("[branch name] > ")
+            if branch == "" then
+                app("git", { "checkout", "--", "." })
+            else
+                app("git", { "checkout", branch, "--", "." })
+            end
+        end,
+        desc      = "📂 Checkout de todos os arquivos do diretório atual",
+        condition = is_git_repo,
+        type      = "lua",
+    },
+
+    ["git checkout -b branch_name"]                                = {
+        command   = function()
+            local name = vim.fn.input("[branch name] > ")
+            if name == "" then
+                print("Nome da branch vazio. Nenhuma ação.")
+                return
+            end
+            app("git", { "checkout", "-b", name })
+        end,
+        desc      = "🌿 Cria nova branch",
+        condition = is_git_repo,
+        type      = "lua",
+    },
+
+    ["git cat-file -p HEAD~level:file.txt"]                        = {
+        command   = function()
+            local filepath = vim.fn.expand("%:p")
+            local git_root = vim.fn.systemlist("git rev-parse --show-toplevel")[1]
+            if not git_root or git_root == "" then
+                print("Não está dentro de um repositório Git.")
+                return
+            end
+            local relative = filepath:sub(#git_root + 2)
+            local level = vim.fn.input("[level] > ")
+
+            local args = { "cat-file", "-p", ":" .. relative }
+            if level ~= "" then
+                local n = tonumber(level)
+                if not n or n % 1 ~= 0 then
+                    print("Level precisa ser inteiro.")
+                    return
+                end
+                if n > 1 then
+                    args = { "cat-file", "-p", ("HEAD~%d:%s"):format(n, relative) }
+                elseif n == 1 then
+                    args = { "cat-file", "-p", ("HEAD~:%s"):format(relative) }
+                elseif n == 0 then
+                    args = { "cat-file", "-p", ("HEAD:%s"):format(relative) }
+                else
+                    args = { "cat-file", "-p", (":" .. relative) }
+                end
+            end
+            app("git", args)
+        end,
+        desc      = "⏪ Mostra conteúdo do arquivo em commits anteriores",
+        condition = is_git_repo,
+        type      = "lua",
+    },
+
+    ["git checkout -- file"]                                       = {
+        command   = function()
+            vim.cmd.Git("checkout -- %")
+        end,
+        desc      = "♻️ Recupera conteúdo de arquivo apagado",
+        condition = is_git_repo,
+        type      = "lua",
+    },
+
+    ["git checkout HEAD~level -- file.txt"]                        = {
+        command   = function()
+            local level = vim.fn.input("[level] > ")
+            local cmd = "Git checkout HEAD -- %"
+            if level ~= "" then
+                local n = tonumber(level)
+                if not n or n % 1 ~= 0 then
+                    print("Level precisa ser um número inteiro.")
+                    return
+                end
+                cmd = ("Git checkout HEAD~%d -- %%"):format(n)
+            end
+            -- CORREÇÃO: usar cmd (antes chamava vim.cmd.Git(args))
+            vim.cmd(cmd)
+        end,
+        desc      = "🔙 Restaura arquivo de commit específico",
+        condition = is_git_repo,
+        type      = "lua",
+    },
+
+    ["git diff --cached HEAD~2 file.txt"]                          = {
+        command   = function()
+            local file  = vim.fn.expand("%")
+            local level = vim.fn.input("[level] > ")
+
+            local args  = { "diff", file }
+            if level ~= "" then
+                local n = tonumber(level)
+                if not n or n % 1 ~= 0 then
+                    print("Level precisa ser um número inteiro.")
+                    return
+                end
+                if n > 1 then
+                    args = { "diff", "--cached", ("HEAD~%d"):format(n), file }
+                elseif n == 1 then
+                    args = { "diff", "--cached", "HEAD~", file }
+                elseif n == 0 then
+                    args = { "diff", "--cached", "HEAD", file }
+                else
+                    args = { "diff", "--cached", file }
+                end
+            end
+
+            -- janela flutuante com plenary
+            local Job = require("plenary.job")
+            local float = require("plenary.window.float").percentage_range_window(0.9, 0.8)
+            local count = 0
+
+            for _, key in ipairs({ "q", "<Esc>", "<CR>" }) do
+                vim.keymap.set("n", key, "<CMD>close!<CR>", { buffer = float.bufnr, noremap = true, silent = true })
+            end
+
+            Job:new({
+                command = "git",
+                args = args,
+                on_stdout = vim.schedule_wrap(function(_, data)
+                    vim.api.nvim_buf_set_lines(float.bufnr, count, count + 1, false, { data })
+                    count = count + 1
+                end),
+                on_stderr = vim.schedule_wrap(function(_, data) if data and data ~= "" then print(data) end end),
+                on_exit = vim.schedule_wrap(function(self, code)
+                    if code ~= 0 then
+                        local result = vim.deepcopy(self:result())
+                        vim.list_extend(result, self:stderr_result())
+                        vim.fn.setqflist(result, "r")
+                    end
+                    vim.bo[float.bufnr].readonly   = true
+                    vim.bo[float.bufnr].buftype    = "nofile"
+                    vim.bo[float.bufnr].modified   = false
+                    vim.bo[float.bufnr].modifiable = false
+                    vim.opt_local.wrap             = false
+                end),
+            }):start()
+        end,
+        desc      = "🔍 Compara diferenças entre staged e commits anteriores",
+        condition = is_git_repo,
+        type      = "lua",
+    },
+
+    ["git merge --no-ff branch_name --no-commit"]                  = {
+        command   = function()
+            local branch = vim.fn.input("[branch[s]] > ")
+            if branch == "" then
+                print("Não informou o nome da branch. Nenhuma ação foi executada.")
+                return
+            end
+            local out = vim.fn.system(("git merge --no-ff %s --no-commit"):format(branch))
+            if vim.v.shell_error ~= 0 then
+                print("Erro ao executar merge:", out)
+                return
+            end
+
+            local message = vim.fn.input("[message] > ")
+            if message == "" then message = "join ..." end
+            out = vim.fn.system(("git commit -m '%s'"):format(message))
+            if vim.v.shell_error ~= 0 then
+                print("Erro ao executar commit:", out)
+            end
+        end,
+        desc      = "🤝 Faz merge entre branches sem fast-forward",
+        condition = is_git_repo,
+        type      = "lua",
+    },
+
+    -- Ant / Android ---------------------------------------------------------
+    ["ant debug"]                                                  = { command = function() app("ant", { "debug" }) end, condition = file_exists("build.xml"), type = "lua" },
+    ["ant release"]                                                = { command = function() app("ant", { "release" }) end, condition = file_exists("build.xml"), type = "lua" },
+
+    ["adb run"]                                                    = {
+        command   = function()
+            local pkg = capture("xmlstarlet select -T -t -v '//manifest/@package' -n AndroidManifest.xml")
+            local act = capture(
+            "xmlstarlet select -T -t -v \"//manifest/application/activity/@android:name\" -n AndroidManifest.xml")
+            app("adb", { "shell", "am", "start", "-n", ("%s/%s"):format(pkg, act) })
+        end,
+        condition = file_exists("build.xml") and file_exists("AndroidManifest.xml"),
+        type      = "lua",
+    },
+
+    ["adb uninstall"]                                              = {
+        command   = function()
+            local pkg = capture("xmlstarlet select -T -t -v '//manifest/@package' -n AndroidManifest.xml")
+            app("adb", { "uninstall", ("%s"):format(pkg) })
+        end,
+        condition = file_exists("build.xml") and file_exists("AndroidManifest.xml"),
+        type      = "lua",
+    },
+
+    ["ant installd"]                                               = {
+        command   = function() app("ant", { "installd" }) end,
+        condition = file_exists("build.xml") and file_exists("AndroidManifest.xml"),
+        type      = "lua",
+    },
+
+    ["ant installr"]                                               = {
+        command   = function() app("ant", { "installr" }) end,
+        condition = file_exists("build.xml") and file_exists("AndroidManifest.xml"),
+        type      = "lua",
+    },
+
+    ["adb shell input keyevent KEYCODE_BACK"]                      = {
+        command   = function() app("adb", { "shell", "input", "keyevent", "KEYCODE_BACK" }) end,
+        condition = file_exists("build.xml") and file_exists("AndroidManifest.xml"),
+        type      = "lua",
+    },
+    ["adb shell input keyevent KEYCODE_HOME"]                      = {
+        command   = function() app("adb", { "shell", "input", "keyevent", "KEYCODE_HOME" }) end,
+        condition = file_exists("build.xml") and file_exists("AndroidManifest.xml"),
+        type      = "lua",
+    },
+
+    -- Dotenv ----------------------------------------------------------------
+    ["dotenv.local"]                                               = {
+        command = function() load_from_env("cmd_build", "local") end,
+        type    = "lua",
+        desc    = "executa LOCAL={cmd1, cmd2,..} presente em .env",
+    },
+    ["dotenv.test"]                                                = {
+        command = function() load_from_env("cmd", "test") end,
+        type    = "lua",
+        desc    = "executa TEST={cmd1, cmd2,..} presente em .env",
+    },
+    ["dotenv.git"]                                                 = {
+        command = function() load_from_env("cmd", "git") end,
+        type    = "lua",
+        desc    = "executa GIT={cmd1, cmd2,..} presente em .env",
+    },
+}
+
+return tasks

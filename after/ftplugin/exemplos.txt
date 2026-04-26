@@ -1,0 +1,15 @@
+-- vim.opt_local.equalprg={"astyle --pad-first-paren-out --style=linux -A1 --indent=spaces=4 --convert-tabs"}
+
+-- clang
+-- vim.opt_local.makeprg="clang++-12 -Wall -Werror -Wpedantic -fstandalone-debug -std=c++17 -D_GLIBCXX_DEBUG -g -o build/%< %"
+
+-- CMake
+-- vim.opt_local.makeprg = "cd build/debug && make -j 16"
+-- note 16 is hardware concurrency for build
+-- make does an "out of tree build," thats why we cd into a diff directory
+-- this assumes you've run cmake ../.. inside build/debug ahead of time to generate the makefile
+
+-- gcc
+-- vim.opt_local.makeprg="g++ -Wall -Werror -Wpedantic -std=c++17 -g -o build/%< %"
+
+-- vim: set ft=lua nowrap:

@@ -1,0 +1,19 @@
+-- template_loader.lua
+return {
+    {
+        name = "local-template-loader",
+        dir = vim.fn.stdpath("config"),
+        event = "BufNewFile",
+        config = function()
+            local group = vim.api.nvim_create_augroup("IfNewFileIs", { clear = true })
+
+            vim.api.nvim_create_autocmd("BufNewFile", {
+                group = group,
+                pattern = "*",
+                callback = function()
+                    require("config.template_loader").handle_new_file()
+                end,
+            })
+        end,
+    },
+}

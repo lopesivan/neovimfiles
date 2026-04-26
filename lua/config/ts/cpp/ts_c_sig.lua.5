@@ -1,0 +1,217 @@
+-- lua/config/ts_c_sig.lua
+local M = {}
+
+-- ================= helpers =================
+local function node_text(node, bufnr)
+	if not node then
+		return ""
+	end
+	local ok, txt = pcall(vim.treesitter.get_node_text, node, bufnr or 0)
+	return ok and txt or ""
+end
+
+local function collapse_ws(s)
+	return (s:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function cursor_node(bufnr)
+	local ok, node = pcall(vim.treesitter.get_node, { bufnr = bufnr or 0 })
+	if ok and node then
+		return node
+	end
+	-- fallback
+	bufnr = bufnr or 0
+	local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+	row = row - 1
+	local okp, parser = pcall(vim.treesitter.get_parser, bufnr, "c")
+	if not okp or not parser then
+		return nil
+	end
+	local trees = parser:parse()
+	if not trees or not trees[1] then
+		return nil
+	end
+	return trees[1]:root():named_descendant_for_range(row, col, row, col)
+end
+
+local function ascend_function_definition(node)
+	while node do
+		if node:type() == "function_definition" then
+			return node
+		end
+		node = node:parent()
+	end
+	return nil
+end
+
+-- anda pela cadeia field("declarator") até chegar no identifier,
+-- contando quantos "pointer_declarator" existem AO LONGO DO CAMINHO
+local function count_pointer_along_chain(decl_node)
+	local n = 0
+	local cur = decl_node
+	while cur do
+		if cur:type() == "pointer_declarator" then
+			n = n + 1
+		end
+		local fld = cur:field("declarator")
+		if fld and fld[1] then
+			cur = fld[1]
+		else
+			break
+		end
+	end
+	return n
+end
+
+-- encontra o identifier ao longo da cadeia de declarators
+local function find_identifier_along_chain(decl_node)
+	local cur = decl_node
+	while cur do
+		if cur:type() == "identifier" then
+			return cur
+		end
+		local fld = cur:field("declarator")
+		if fld and fld[1] then
+			cur = fld[1]
+		else
+			-- tenta filhos nomeados (casos exóticos)
+			local found = nil
+			for ch in cur:iter_children() do
+				if ch:named() then
+					if ch:type() == "identifier" then
+						return ch
+					end
+					found = found or find_identifier_along_chain(ch)
+					if found then
+						return found
+					end
+				end
+			end
+			break
+		end
+	end
+	return nil
+end
+
+-- junta os "specifiers" de um parameter_declaration ANTES do declarator,
+-- garantindo que "const"/"volatile"/"restrict" e afins apareçam
+local function param_base_type_text(param_decl_node, bufnr)
+	local parts = {}
+	for ch in param_decl_node:iter_children() do
+		local t = ch:type()
+		if t == "declarator" or t == "abstract_declarator" then
+			break
+		end
+		-- pega qualquer nó nomeado (type, type_qualifier, signed/unsigned, struct_specifier etc.)
+		if ch:named() then
+			table.insert(parts, node_text(ch, bufnr))
+		end
+	end
+	return collapse_ws(table.concat(parts, " "))
+end
+
+-- ================= núcleo: 3 variáveis (ret_t, fname, args[]) =================
+local function extract_c_signature_vars()
+	local bufnr = vim.api.nvim_get_current_buf()
+	if vim.bo[bufnr].filetype ~= "c" then
+		return nil, nil, nil, "filetype não é 'c'"
+	end
+
+	local n = cursor_node(bufnr)
+	if not n then
+		return nil, nil, nil, "sem nó no cursor"
+	end
+
+	local fdef = ascend_function_definition(n)
+	if not fdef then
+		return nil, nil, nil, "fora de function_definition"
+	end
+
+	-- em function_definition, geralmente:
+	--  - 'declaration_specifiers' (ou 'type' em alguns grammars) = tipo base do RETORNO
+	--  - 'declarator' = nome + ponteiros + parâmetros
+	local decl_specs = fdef:field("declaration_specifiers")[1] or fdef:field("type")[1]
+	local declarator = fdef:field("declarator")[1]
+
+	-- nome da função
+	local fname = "func_anon"
+	do
+		local id = find_identifier_along_chain(declarator)
+		if id then
+			fname = node_text(id, bufnr)
+		end
+	end
+
+	-- tipo de retorno: texto dos specifiers + "*" sem espaço colado (ex.: void*, wxFrame**)
+	local ret_t = "void"
+	do
+		local base = decl_specs and collapse_ws(node_text(decl_specs, bufnr)) or "void"
+		local stars = count_pointer_along_chain(declarator)
+		ret_t = base .. (stars > 0 and string.rep("*", stars) or "")
+	end
+
+	-- parâmetros: cada param como "<base (inclui const)> <*... se houver> <nome>"
+	local args = {}
+	do
+		local pfield = declarator and declarator:field("parameters")
+		local params = pfield and pfield[1] or nil
+		if params then
+			for ch in params:iter_children() do
+				if ch:named() then
+					local ct = ch:type()
+					if ct == "parameter_declaration" then
+						local base = param_base_type_text(ch, bufnr) -- inclui const/volatile/restrict etc.
+						local pdecl = ch:field("declarator")[1]
+						local pname = "param"
+						local stars = 0
+						if pdecl then
+							local pid = find_identifier_along_chain(pdecl)
+							if pid then
+								pname = node_text(pid, bufnr)
+							end
+							stars = count_pointer_along_chain(pdecl)
+						end
+						-- OBS: nos parâmetros, deve haver ESPAÇO antes dos asteriscos
+						-- e os asteriscos ficam colados entre si: " *", " **", " ***"
+						local star_str = (stars > 0) and (" " .. string.rep("*", stars)) or ""
+						local typ = collapse_ws(base .. star_str)
+						table.insert(args, { type = typ, name = pname })
+					elseif ct == "ellipsis" then
+						table.insert(args, { type = "...", name = "" })
+					end
+				end
+			end
+		end
+	end
+
+	return ret_t, fname, args
+end
+
+-- ================= impressão no formato pedido =================
+function M.print_c_sig_pretty()
+	local ret_t, fname, args, err = extract_c_signature_vars()
+	if err then
+		print("erro:", err)
+		return
+	end
+
+	local parts = {}
+	for _, p in ipairs(args or {}) do
+		if p.type == "..." then
+			table.insert(parts, "...")
+		else
+			table.insert(parts, string.format("%s %s", p.type, p.name))
+		end
+	end
+
+	print("return:", ret_t)
+	print("name  :", fname)
+	print("args  :", table.concat(parts, ", "))
+end
+
+-- (opcional) exporta as variáveis em vez de imprimir
+function M.c_signature_vars()
+	return extract_c_signature_vars()
+end
+
+return M

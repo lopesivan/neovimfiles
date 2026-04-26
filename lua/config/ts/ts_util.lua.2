@@ -1,0 +1,86 @@
+-- lua/config/ts_util.lua
+local M = {}
+
+local ts = vim.treesitter
+
+-- 🌱 Query compatível com o grammar oficial de Lua:
+-- - Captura o nome (qualquer nó em 'name', inclusive T.foo ou T:bar)
+-- - Captura o nó de parâmetros (parameters)
+local QUERY_SRC = [[
+  (function_declaration
+    name: (_) @fname
+    parameters: (parameters) @params)
+]]
+
+-- Compila a query usando a API atual (parse); se falhar, mostra erro claro
+local function compile_query(lang, src)
+  local ok, q = pcall(ts.query.parse, lang, src)
+  if ok and q then return q end
+  error("Falha ao compilar query para '" .. tostring(lang) .. "'. Detalhes: " .. tostring(q))
+end
+
+function M.ts_funx()
+  local bufnr = 0
+  local lang = "lua"  -- força Lua; se preferir, use vim.bo[0].filetype
+
+  -- Garante parser do buffer
+  local okp, parser = pcall(ts.get_parser, bufnr, lang)
+  if not okp or not parser then
+    print("Erro: parser para '" .. lang .. "' indisponível. Rode :TSInstall lua")
+    return
+  end
+
+  -- Compila a query
+  local query
+  local okq, err = pcall(function() query = compile_query("lua", QUERY_SRC) end)
+  if not okq then
+    print(err)
+    return
+  end
+
+  -- Parseia e pega raiz
+  local tree = parser:parse()[1]
+  if not tree then
+    print("Erro: parse falhou (árvore nil)")
+    return
+  end
+  local root = tree:root()
+
+  local found = 0
+  -- Itera por matches (cada função encontrada gera um match com @fname e @params)
+  for _, match, _ in query:iter_matches(root, bufnr, 0, -1) do
+    found = found + 1
+
+    local fname_node  = match[1]  -- @fname
+    local params_node = match[2]  -- @params
+
+    local fname = fname_node and vim.treesitter.get_node_text(fname_node, bufnr) or "<sem_nome>"
+
+    -- Extrai identificadores dos parâmetros
+    local params = {}
+    if params_node then
+      for child in params_node:iter_children() do
+        if child:named() and child:type() == "identifier" then
+          table.insert(params, vim.treesitter.get_node_text(child, bufnr))
+        end
+      end
+    end
+
+    -- Se quiser apenas o identificador final (remover T: ou T.)
+    -- fname = fname:match("([%w_]+)$") or fname
+
+    if #params > 0 then
+      print(string.format("função: %s | params: %s", fname, table.concat(params, ", ")))
+    else
+      print(string.format("função: %s | params: (nenhum)", fname))
+    end
+  end
+
+  if found == 0 then
+    print("Nenhuma função encontrada (pelo padrão function_declaration).")
+  end
+end
+
+return M
+
+

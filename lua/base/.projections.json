@@ -1,0 +1,9 @@
+{
+  "./.projections.json": {
+    "type": "dit"
+  },
+  "*.lua": {
+    "type": "lua",
+    "template": ["return {", "}"]
+  }
+}

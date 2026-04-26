@@ -1,0 +1,306 @@
+-- ~/.config/nvim-ide/neovim-pde/lua/config/snips/ft/lua.lua
+local ls = require("luasnip")
+
+-- opcional: limpa os snippets do ft "lua" antes de registrar
+-- require("luasnip.session.snippet_collection").clear_snippets("lua")
+
+-- sub-snippet p/ dynamic_node
+local snippet_from_nodes = ls.sn
+
+-- nodes
+local i = ls.insert_node
+local t = ls.text_node
+local d = ls.dynamic_node
+local c = ls.choice_node
+local f = ls.function_node
+
+-- extras
+local fmt = require("luasnip.extras.fmt").fmt
+
+-- helpers compartilhados
+local shared = R("config.snips") -- precisa existir (ex.: em config.globals)
+local same = shared.same
+local make = shared.make -- <— vamos usar!
+
+-- util
+local newline = function(text)
+	return t({ "", text })
+end
+
+-- Gera nome p/ require("a.b-c") / "autor/modulo"
+local require_var = function(args, _)
+	local text = (args[1] and args[1][1]) or ""
+	if text == "" then
+		return snippet_from_nodes(nil, { c(1, { t("mod") }) })
+	end
+
+	local slash_split = vim.split(text, "/", { plain = true })
+	local right = slash_split[#slash_split] or text
+
+	local dot_parts = vim.split(right, ".", { plain = true })
+	if #dot_parts == 0 then
+		dot_parts = { right }
+	end
+	for k, v in ipairs(dot_parts) do
+		dot_parts[k] = (v:gsub("%-", "_"))
+	end
+
+	local options = {}
+	table.insert(options, t(dot_parts[#dot_parts]))
+	for len = #dot_parts - 1, 1, -1 do
+		local chunk = table.concat(vim.list_slice(dot_parts, len, #dot_parts), "_")
+		if chunk ~= dot_parts[#dot_parts] then
+			table.insert(options, t(chunk))
+		end
+	end
+
+	return snippet_from_nodes(nil, { c(1, options) })
+end
+
+-- timestamp
+local now_ts = function()
+	return os.date("%Y-%m-%d %H:%M")
+end
+
+-- 📌 REGISTRA os snippets deste FT:
+ls.add_snippets(
+	"lua",
+	make({
+		-- Apenas referência para seu formatter
+		["ignore"] = { desc = "stilua ignore", "--stylua: ignore" },
+
+		-- --------------------------------------------------------------------------
+		-- Require / módulo
+		-- --------------------------------------------------------------------------
+		["req"] = {
+			desc = 'local var = require("mod")',
+			fmt([[local {} = require("{}")]], {
+				d(2, require_var, { 1 }),
+				i(1, "module.name"),
+			}),
+		},
+
+		["preq"] = {
+			desc = "pcall + require seguro",
+			fmt(
+				[[local ok, {} = pcall(require, "{}")
+if not ok then
+  return
+end]],
+				{
+					d(1, require_var, { 2 }), -- antes era d(3, ...); agora é 1
+					i(2, "module.name"), -- mantém 2
+				}
+			),
+		},
+
+		["mod"] = {
+			desc = "Módulo Lua padrão (local M = {}; return M)",
+			"local M = {}",
+			newline(""),
+			"function M.",
+			i(1, "fn"),
+			"(",
+			i(2),
+			")",
+			newline("  "),
+			i(0),
+			newline("end"),
+			newline(""),
+			"return M",
+		},
+
+		-- --------------------------------------------------------------------------
+		-- Funções
+		-- --------------------------------------------------------------------------
+		["f"] = {
+			desc = "function(...) ... end",
+			fmt("function({})\n  {}\nend", { i(1), i(0) }),
+		},
+
+		["lf"] = {
+			desc = "local name = function(...) end",
+			"local ",
+			i(1, "name"),
+			" = function(",
+			i(2),
+			")",
+			newline("  "),
+			i(0),
+			newline("end"),
+		},
+
+		["fnc"] = {
+			desc = "Função nomeada com docblock",
+			"--- ",
+			i(1, "descrição"),
+			newline("---@param "),
+			i(2, "x"),
+			" ",
+			i(3, "any"),
+			newline("---@return "),
+			i(4, "any"),
+			newline("local function "),
+			i(5, "name"),
+			"(",
+			i(6),
+			")",
+			newline("  "),
+			i(0),
+			newline("end"),
+		},
+
+		["test"] = {
+			desc = "mirror demo",
+			"mirrored: ",
+			i(1, "x"),
+			" // ",
+			same(1),
+			" | ",
+			i(0),
+		},
+
+		-- --------------------------------------------------------------------------
+		-- Log / Notify
+		-- --------------------------------------------------------------------------
+		["vnotify"] = {
+			desc = "vim.notify com nível",
+			fmt([[vim.notify("{}", vim.log.levels.{})]], {
+				i(1, "mensagem"),
+				c(2, { t("INFO"), t("WARN"), t("ERROR"), t("DEBUG"), t("TRACE") }),
+			}),
+		},
+
+		["log"] = {
+			desc = "print(vim.inspect(x))",
+			"print(vim.inspect(",
+			i(1, "x"),
+			"))",
+		},
+
+		-- --------------------------------------------------------------------------
+		-- Estruturas de controle
+		-- --------------------------------------------------------------------------
+		["ife"] = {
+			desc = "if / elseif / else",
+			"if ",
+			i(1, "cond"),
+			" then",
+			newline("  "),
+			i(2, "-- body"),
+			newline("elseif "),
+			i(3, "cond2"),
+			" then",
+			newline("  "),
+			i(4, "-- body"),
+			newline("else"),
+			newline("  "),
+			i(0, "-- else"),
+			newline("end"),
+		},
+
+		["ifs"] = {
+			desc = "if simples",
+			"if ",
+			i(1, "cond"),
+			" then",
+			newline("  "),
+			i(0, "-- body"),
+			newline("end"),
+		},
+
+		["fori"] = {
+			desc = "for i = 1, N",
+			"for i = 1, ",
+			i(1, "N"),
+			" do",
+			newline("  "),
+			i(0, "-- body"),
+			newline("end"),
+		},
+
+		["ip"] = {
+			desc = "ipairs",
+			"for i, v in ipairs(",
+			i(1, "t"),
+			") do",
+			newline("  "),
+			i(0, "-- body"),
+			newline("end"),
+		},
+
+		["pp"] = {
+			desc = "pairs",
+			"for k, v in pairs(",
+			i(1, "t"),
+			") do",
+			newline("  "),
+			i(0, "-- body"),
+			newline("end"),
+		},
+
+		-- --------------------------------------------------------------------------
+		-- Tabela / Classe
+		-- --------------------------------------------------------------------------
+		["tbl"] = {
+			desc = "Tabela básica",
+			"local ",
+			i(1, "T"),
+			" = {",
+			newline("  "),
+			i(0, "-- campos"),
+			newline("}"),
+		},
+
+		["class"] = {
+			desc = "Classe simples com :new() e :method()",
+			"local ",
+			i(1, "Class"),
+			" = {}",
+			newline(""),
+			"function ",
+			same(1),
+			":new(",
+			i(2, "o"),
+			")",
+			newline("  "),
+			"self.__index = self",
+			newline("  "),
+			i(2),
+			" = ",
+			i(2),
+			" or {}",
+			newline("  "),
+			"return setmetatable(",
+			same(2),
+			", self)",
+			newline("end"),
+			newline(""),
+			"function ",
+			same(1),
+			":",
+			i(3, "method"),
+			"(",
+			i(4),
+			")",
+			newline("  "),
+			i(0, "-- body"),
+			newline("end"),
+		},
+
+		-- --------------------------------------------------------------------------
+		-- Marcações úteis
+		-- --------------------------------------------------------------------------
+		["todo"] = {
+			desc = "TODO com timestamp",
+			"-- TODO(",
+			i(1, "ivan"),
+			" @ ",
+			f(function()
+				return now_ts()
+			end),
+			"): ",
+			i(0, "descrição"),
+		},
+	})
+)

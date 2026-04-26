@@ -1,0 +1,80 @@
+local M = {}
+
+local function node_text(node, bufnr)
+	if not node then
+		return ""
+	end
+	local ok, txt = pcall(vim.treesitter.get_node_text, node, bufnr or 0)
+	return ok and txt or ""
+end
+
+local function collapse_ws(s)
+	return (s:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function node_at_cursor(bufnr)
+	local ok, node = pcall(vim.treesitter.get_node, { bufnr = bufnr or 0 })
+	if ok and node then
+		return node
+	end
+	return nil
+end
+
+local function ascend_function(node)
+	while node do
+		if node:type() == "function_definition" then
+			return node
+		end
+		node = node:parent()
+	end
+	return nil
+end
+
+-- Conta quantos níveis de pointer_declarator há antes do nome
+local function count_pointer_chain(decl)
+	local stars = 0
+	local cur = decl
+	while cur do
+		if cur:type() == "pointer_declarator" then
+			stars = stars + 1
+		end
+		local inner = cur:field("declarator")
+		cur = inner and inner[1] or nil
+	end
+	return stars
+end
+
+function M.get_return_type()
+	local bufnr = vim.api.nvim_get_current_buf()
+	if vim.bo[bufnr].filetype ~= "c" then
+		print("Não é C")
+		return
+	end
+
+	local node = node_at_cursor(bufnr)
+	if not node then
+		return
+	end
+
+	local fdef = ascend_function(node)
+	if not fdef then
+		print("Fora de uma função")
+		return
+	end
+
+	local spec = fdef:field("declaration_specifiers")[1]
+	local decl = fdef:field("declarator")[1]
+	if not spec or not decl then
+		print("Não encontrei tipo de retorno")
+		return
+	end
+
+	local base = collapse_ws(node_text(spec, bufnr)) -- ex: "static const wxFrame"
+	local stars = count_pointer_chain(decl) -- ex: 2
+	local ret = base .. string.rep("*", stars) -- "static const wxFrame**"
+
+	print(ret)
+	return ret
+end
+
+return M

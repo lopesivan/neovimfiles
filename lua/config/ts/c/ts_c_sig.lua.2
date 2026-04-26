@@ -1,0 +1,295 @@
+-- lua/config/ts_c_sig.lua
+local M = {}
+
+-- ===== Helpers básicos =====
+local function node_at_cursor(bufnr)
+	local ok, node = pcall(vim.treesitter.get_node, { bufnr = bufnr or 0 })
+	if ok and node then
+		return node
+	end
+
+	-- fallback compatível (se a API nova não existir)
+	bufnr = bufnr or 0
+	local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+	row = row - 1
+	local okp, parser = pcall(vim.treesitter.get_parser, bufnr, "c")
+	if not okp or not parser then
+		return nil
+	end
+	local trees = parser:parse()
+	if not trees or not trees[1] then
+		return nil
+	end
+	return trees[1]:root():named_descendant_for_range(row, col, row, col)
+end
+
+local function text_of(node, bufnr)
+	if not node then
+		return ""
+	end
+	local ok, txt = pcall(vim.treesitter.get_node_text, node, bufnr or 0)
+	return ok and txt or ""
+end
+
+local function rng(node)
+	if not node then
+		return "[-]"
+	end
+	local sr, sc, er, ec = node:range()
+	return string.format("[%d:%d–%d:%d]", sr, sc, er, ec)
+end
+
+local function ascend_func(node, trace)
+	while node do
+		if trace then
+			print(" ascend: at", node:type(), rng(node))
+		end
+		if node:type() == "function_definition" then
+			if trace then
+				print(" ✓ reached function_definition", rng(node))
+			end
+			return node
+		end
+		node = node:parent()
+	end
+	if trace then
+		print(" ✗ did not find function_definition")
+	end
+	return nil
+end
+
+-- encontra o identifier (nome) dentro do declarator (recursivo)
+local function find_identifier(node, bufnr, trace, depth)
+	depth = (depth or 0) + 1
+	if not node then
+		return nil
+	end
+	if trace then
+		print(
+			string.rep("  ", depth - 1) .. "find_identifier @",
+			node:type(),
+			rng(node),
+			"| txt:",
+			(text_of(node, bufnr):gsub("\n", "\\n"))
+		)
+	end
+	if node:type() == "identifier" then
+		return node
+	end
+
+	local fld = node:field("declarator")
+	if fld and fld[1] then
+		local got = find_identifier(fld[1], bufnr, trace, depth)
+		if got then
+			return got
+		end
+	end
+	for ch in node:iter_children() do
+		if ch:named() then
+			local got = find_identifier(ch, bufnr, trace, depth)
+			if got then
+				return got
+			end
+		end
+	end
+	return nil
+end
+
+-- conta '*' visíveis antes do nome no texto do declarator
+local function count_pointer_stars(declarator_txt)
+	local head = declarator_txt:gsub("%b()", "") -- remove ( ... ) grosseiramente
+	local stars = 0
+	for _ in head:gmatch("%*") do
+		stars = stars + 1
+	end
+	return stars
+end
+
+-- ===== Núcleo: extrai três variáveis (ret_t, fname, args) =====
+local function c_func_signature_vars(trace)
+	local bufnr = vim.api.nvim_get_current_buf()
+	if vim.bo[bufnr].filetype ~= "c" then
+		return nil, nil, nil, "filetype não é 'c'"
+	end
+
+	if trace then
+		print("=== TRACE C SIGNATURE ===")
+		print("filetype:", vim.bo[bufnr].filetype)
+	end
+
+	local node = node_at_cursor(bufnr)
+	if not node then
+		return nil, nil, nil, "sem nó no cursor"
+	end
+	if trace then
+		print("cursor node:", node:type(), rng(node))
+	end
+
+	local f = ascend_func(node, trace)
+	if not f then
+		return nil, nil, nil, "fora de function_definition"
+	end
+
+	-- Alguns grammars expõem 'type' ou 'declaration_specifiers'
+	local decl_specs = f:field("type")[1] or f:field("declaration_specifiers")[1]
+	local declarator = f:field("declarator")[1]
+
+	if trace then
+		print("function_definition:", rng(f))
+		print(" decl_specs node:", decl_specs and decl_specs:type() or "nil", decl_specs and rng(decl_specs) or "")
+		print(" declarator node :", declarator and declarator:type() or "nil", declarator and rng(declarator) or "")
+	end
+
+	-- nome
+	local fname = "func_anon"
+	do
+		local id = find_identifier(declarator, bufnr, trace)
+		if id then
+			fname = text_of(id, bufnr)
+		end
+		if trace then
+			print(" -> fname:", fname)
+		end
+	end
+
+	-- retorno
+	local ret_t = "void"
+	do
+		local base = decl_specs and text_of(decl_specs, bufnr) or ""
+		base = base:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+		if trace then
+			print(" decl_specs text:", base)
+		end
+
+		if base == "" then
+			base = "void"
+		end
+
+		local stars = 0
+		local dtxt = declarator and text_of(declarator, bufnr) or ""
+		if dtxt ~= "" then
+			stars = count_pointer_stars(dtxt)
+			if trace then
+				local prev = dtxt:gsub("\n", "\\n")
+				print(" declarator text:", prev)
+				print(" pointer stars   :", stars)
+			end
+		end
+		ret_t = base .. (stars > 0 and string.rep(" *", stars) or "")
+		ret_t = ret_t:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+		if trace then
+			print(" -> ret_t:", ret_t)
+		end
+	end
+
+	-- argumentos
+	local args = {}
+	do
+		local pfield = declarator and declarator:field("parameters")
+		local params = pfield and pfield[1] or nil
+		if trace then
+			print(" params node:", params and params:type() or "nil", params and rng(params) or "")
+			if params then
+				print(" params text:", (text_of(params, bufnr):gsub("\n", "\\n")))
+			end
+		end
+
+		if params then
+			local idx = 0
+			for ch in params:iter_children() do
+				if ch:named() then
+					local ct = ch:type()
+					if ct == "parameter_declaration" then
+						idx = idx + 1
+						local pds = ch:field("type")[1] or ch:field("declaration_specifiers")[1]
+						local pdecl = ch:field("declarator")[1]
+						local ptype_raw = pds and text_of(pds, bufnr) or "any"
+						local ptype = ptype_raw:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+						local pname = "param"
+
+						if trace then
+							print(string.format("  - param[%d] node: %s %s", idx, ct, rng(ch)))
+							print("    pds  :", pds and pds:type() or "nil", pds and rng(pds) or "")
+							print("    pdecl:", pdecl and pdecl:type() or "nil", pdecl and rng(pdecl) or "")
+							print("    ptype_raw:", ptype_raw:gsub("\n", "\\n"))
+						end
+
+						if pdecl then
+							local pid = find_identifier(pdecl, bufnr, trace)
+							if pid then
+								pname = text_of(pid, bufnr)
+							end
+
+							local ptxt = text_of(pdecl, bufnr)
+							local stars = count_pointer_stars(ptxt)
+							if stars > 0 then
+								ptype = ptype .. string.rep(" *", stars)
+							end
+							ptype = ptype:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+							if trace then
+								print("    pname:", pname)
+								print("    pdecl text:", ptxt:gsub("\n", "\\n"))
+								print("    pstars:", stars)
+								print("    ptype (final):", ptype)
+							end
+						end
+
+						table.insert(args, { type = ptype, name = pname })
+					elseif ct == "ellipsis" then
+						table.insert(args, { type = "variadic", name = "..." })
+						if trace then
+							print("  - param: ellipsis (...)")
+						end
+					end
+				end
+			end
+		end
+		if trace then
+			local parts = {}
+			for _, p in ipairs(args) do
+				table.insert(parts, p.type .. " " .. p.name)
+			end
+			print(" -> args:", "(" .. table.concat(parts, ", ") .. ")")
+		end
+	end
+
+	return ret_t, fname, args
+end
+
+-- ===== API pública =====
+function M.c_func_signature_vars()
+	return c_func_signature_vars(false)
+end
+
+function M.print_c_sig()
+	local ret_t, fname, args, err = c_func_signature_vars(false)
+	if err then
+		print("erro:", err)
+		return
+	end
+	local parts = {}
+	for _, p in ipairs(args or {}) do
+		table.insert(parts, string.format("%s %s", p.type, p.name))
+	end
+	print(string.format("return: %s", ret_t))
+	print(string.format("name  : %s", fname))
+	print(string.format("args  : (%s)", table.concat(parts, ", ")))
+end
+
+function M.print_c_sig_debug()
+	local ret_t, fname, args, err = c_func_signature_vars(true)
+	if err then
+		print("erro:", err)
+		return
+	end
+	print("=== RESULT ===")
+	local parts = {}
+	for _, p in ipairs(args or {}) do
+		table.insert(parts, string.format("%s %s", p.type, p.name))
+	end
+	print(string.format("return: %s", ret_t))
+	print(string.format("name  : %s", fname))
+	print(string.format("args  : (%s)", table.concat(parts, ", ")))
+end
+
+return M

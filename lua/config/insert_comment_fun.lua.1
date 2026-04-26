@@ -1,0 +1,227 @@
+local M = {}
+
+local ts = vim.treesitter
+
+-- ===== util =====
+local function trim(s)
+	return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function split_params(params_src)
+	-- params_src vem no formato "(a, b, c)" ou "()"
+	local inside = params_src:match("^%((.*)%)$") or params_src
+	if inside == "" then
+		return {}
+	end
+	local out = {}
+	for p in inside:gmatch("[^,]+") do
+		p = trim(p)
+		-- remove default: a=0  -> a
+		p = p:gsub("=.*$", "")
+		-- ignora vazios
+		if p ~= "" then
+			table.insert(out, p)
+		end
+	end
+	return out
+end
+
+-- true se NÃO estamos em comentário
+local function nao_em_comentario()
+	local node = ts.get_node()
+	if not node then
+		return true
+	end
+	while node do
+		if node:type():find("comment") then
+			return false
+		end
+		node = node:parent()
+	end
+	return true
+end
+
+-- Sobe na árvore até achar nó de função (Lua + fallback)
+local function asc_func_node(node)
+	while node do
+		local t = node:type()
+		if t == "function_declaration" or t == "local_function" or t == "function_definition" or t == "function" then
+			return node
+		end
+		node = node:parent()
+	end
+	return nil
+end
+
+-- Nome e parâmetros
+--[[
+local function get_name_and_params(fn_node, bufnr)
+  local name = "função_anônima"
+  local params = "()"
+
+  local name_field = fn_node:field("name")
+  if name_field and name_field[1] then
+    name = vim.treesitter.get_node_text(name_field[1], bufnr)
+  end
+
+  local params_field = fn_node:field("parameters")
+  if params_field and params_field[1] then
+    params = vim.treesitter.get_node_text(params_field[1], bufnr)
+  else
+    for child in fn_node:iter_children() do
+      local ct = child:type()
+      if ct == "parameters" or ct:find("parameter") then
+        params = vim.treesitter.get_node_text(child, bufnr)
+        break
+      end
+    end
+  end
+
+  return name, params
+end
+]]
+
+local function get_name_and_params(fn_node, bufnr)
+	local lang = vim.bo.filetype
+	local name = "função_anônima"
+	local params = "()"
+
+	if lang == "lua" then
+		-- Lua: já funcionava
+		local name_field = fn_node:field("name")
+		if name_field and name_field[1] then
+			name = vim.treesitter.get_node_text(name_field[1], bufnr)
+		end
+
+		local params_field = fn_node:field("parameters")
+		if params_field and params_field[1] then
+			params = vim.treesitter.get_node_text(params_field[1], bufnr)
+		end
+	elseif lang == "c" or lang == "cpp" or lang == "cuda" then
+		-- C/C++: fn_node é "function_definition"
+		local declarator = fn_node:field("declarator")[1]
+		if declarator then
+			-- Nome = identifier dentro do declarator
+			local id = declarator:field("declarator")[1]
+			if id then
+				name = vim.treesitter.get_node_text(id, bufnr)
+			end
+
+			-- Parâmetros = ( ... )
+			local param_node = declarator:field("parameters")[1]
+			if param_node then
+				params = vim.treesitter.get_node_text(param_node, bufnr)
+			end
+		end
+	end
+
+	return name, params
+end
+-- Detecta estilo de comentário a partir de commentstring
+-- Retorna tabela com:
+--   style="block" | "line"
+--   open, mid, close  (para block)
+--   pre               (para line)
+local function comment_style()
+	local cs = vim.bo.commentstring or "%s"
+	cs = cs:gsub("^%s+", ""):gsub("%s+$", "")
+	-- estilo bloco, ex: "/* %s */"
+	if cs:find("/%*") and cs:find("%*/") then
+		return { style = "block", open = "/**", mid = " * ", close = " */" }
+	end
+	-- estilo linha (// %s, -- %s, # %s etc)
+	local pre = cs:match("^(.*)%%s")
+	if not pre or pre == "" then
+		pre = "-- "
+	end
+	-- preferir ldoc/emmylua com '--- ' se for Lua
+	if pre:match("^%-%-+%s*$") or pre:match("^%-%-%s*$") then
+		pre = "--- "
+	end
+	return { style = "line", pre = pre }
+end
+
+-- Monta bloco LDoc/Javadoc-like
+local function build_doc_block(fname, params_src)
+	local params = split_params(params_src)
+	local st = comment_style()
+
+	local lines = {}
+	local first_line -- usado p/ anti-duplicação
+
+	if st.style == "block" then
+		table.insert(lines, st.open)
+		table.insert(lines, st.mid .. "@function " .. fname)
+		if #params == 0 then
+			-- nada
+		else
+			for _, p in ipairs(params) do
+				if p == "..." then
+					table.insert(lines, st.mid .. "@param ... any  # variadic")
+				else
+					table.insert(lines, st.mid .. "@param " .. p .. " any")
+				end
+			end
+		end
+		table.insert(lines, st.mid .. "@return any")
+		table.insert(lines, st.close)
+		first_line = lines[1]
+	else
+		local pre = st.pre
+		table.insert(lines, pre .. "@function " .. fname)
+		if #params > 0 then
+			for _, p in ipairs(params) do
+				if p == "..." then
+					table.insert(lines, pre .. "@param ... any  -- variadic")
+				else
+					table.insert(lines, pre .. "@param " .. p .. " any")
+				end
+			end
+		end
+		table.insert(lines, pre .. "@return any")
+		first_line = lines[1]
+	end
+
+	return lines, first_line
+end
+
+-- Evita duplicar: se logo acima já houver a primeira linha do bloco
+local function acima_ja_tem(bufnr, row, first_line)
+	if row == 0 then
+		return false
+	end
+	local prev = vim.api.nvim_buf_get_lines(bufnr, row - 1, row, false)[1]
+	return prev == first_line
+end
+
+-- ===== comando principal =====
+function M.inserir_comentario_funcao()
+	if not nao_em_comentario() then
+		return
+	end
+
+	local bufnr = vim.api.nvim_get_current_buf()
+	local node = ts.get_node()
+	if not node then
+		return
+	end
+
+	local fn_node = asc_func_node(node)
+	if not fn_node then
+		vim.notify("Não está dentro de uma função.", vim.log.levels.INFO)
+		return
+	end
+
+	local start_row = fn_node:range() -- linha inicial da função
+	local fname, params_src = get_name_and_params(fn_node, bufnr)
+
+	local block, first = build_doc_block(fname, params_src)
+
+	if acima_ja_tem(bufnr, start_row, first) then
+		return
+	end
+
+	vim.api.nvim_buf_set_lines(bufnr, start_row, start_row, false, block)
+end
+
+return M
